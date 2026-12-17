@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# make-release.sh — build the shareable, easy-to-install PenguDroid fast-test
+# make-release.sh — build the shareable, easy-to-install PenguDroid FastTest
 # package the way a GitHub release would (also run by .github/workflows).
 #
 # Usage:  tools/make-release.sh [--build] [--out DIR]
@@ -44,7 +44,7 @@ done
 
 PKG="pengudroid-fasttest-$VERSION"
 STAGE=$(mktemp -d)/$PKG
-mkdir -p "$STAGE"/{bin,scripts,docs/evidence/tinyhero,docs/evidence/game,fixtures/sensors-app}
+mkdir -p "$STAGE"/{bin,scripts,docs/evidence/tinyhero,docs/evidence/game,docs/web-shots,fixtures/sensors-app}
 
 cp "$SRC"/pengux "$SRC/pengudroid" "$SRC/pengudroid-daemon" \
    "$SRC/libpengudroid_shim.so" "$SRC/libpengudroid_gleshim.so" "$STAGE/bin/"
@@ -65,80 +65,81 @@ for g in mindustry-menu-full.png mindustry-menu.mp4 mindustry-menu-thumb.png min
     [ -f "$ROOT/docs/evidence/game/$g" ] && cp "$ROOT/docs/evidence/game/$g" "$STAGE/docs/evidence/game/"
 done
 cp "$ROOT"/docs/evidence/evidence-bundle.zip "$STAGE/docs/evidence/" 2>/dev/null || true
+cp "$ROOT"/docs/web-shots/* "$STAGE/docs/web-shots/" 2>/dev/null || true
 
 # The virtual-sensor fixture is a self-contained proof (needs only gcc + the shim).
 cp "$ROOT"/fixtures/sensors-app/app.c "$ROOT"/fixtures/sensors-app/run-test.sh "$STAGE/fixtures/sensors-app/"
 
 chmod 755 "$STAGE"/bin/* "$STAGE"/scripts/*.sh
 
-cat > "$STAGE/README.md" <<EOF
-# PenguDroid FastTest — $VERSION
+# Quoted heredoc: backticks and $ stay literal; __VERSION__ is substituted by
+# the sed below (self-contained, escaping-free).
+cat > "$STAGE/README.md" <<'MDEOF'
+# PenguDroid FastTest — __VERSION__
 
-Prebuilt, easy-to-install Enhanced PenguDroid: fast (no KVM/GPU/device) Android
-APK execution plus an **agent-native fast-test kit** (static triage, live
-tap/key/text control, view-tree probing, screenshots, MCP for AI agents, and a
-virtual phone you can mutate while the app runs).
+**Android APKs, headless, for AI agents and automation — no KVM, no GPU, no
+device.** This package is self-contained: the prebuilt engine + shared layers,
+the `pengux` agent kit (CLI + MCP server), an installer that provisions the
+pinned Android 17 x86_64 runtime once (cached), test fixtures and docs.
 
 ## Contents
-- \`bin/\`  prebuilt x86_64 binaries (pengudroid, pengudroid-daemon, pengux + shims)
-- \`scripts/\` harness, benchmark, MCP smoke test, API probe, installer, full-test report
-- \`docs/\` the full story, design, reproduction guide, end-to-end TinyHero evidence
+- `bin/`  prebuilt x86_64 binaries (pengudroid, pengudroid-daemon, pengux + GL/shim layers)
+- `scripts/` installer, one-shot test ladder, benchmark, MCP smoke, API probe
+- `fixtures/sensors-app/` self-contained proof of the 11 virtual sensors (needs only gcc)
+- `docs/` full story + `docs/web-shots/` + `docs/evidence/` (screenshots, game video, logs)
+- `LICENSE` Apache-2.0
 
 ## Install (one command, downloads the runtime once)
 
-\`\`\`bash
-tar xf pengudroid-fasttest-$VERSION.tar.xz
-cd pengudroid-fasttest-$VERSION
-./scripts/pengux-setup.sh          # non-root user + ~2.3 GB runtime + WebView fix, auto
-\`\`\`
+```bash
+tar xf pengudroid-fasttest-__VERSION__.tar.xz
+cd pengudroid-fasttest-__VERSION__
+./scripts/pengux-setup.sh     # non-root user + ~2.3 GB runtime + WebView fix, auto
+```
 
 ## Test any APK in one shot
 
-\`\`\`bash
+```bash
 ./scripts/pd-fastreport.sh /path/to/app.apk /tmp/px-run
-\`\`\`
-(triage -> boot -> agent -> screenshot+OCR -> MCP e2e, ~8 s to first frame)
+```
+(triage ~133 ms -> boot -> agent ~8.3 s to first frame -> screenshot+OCR -> MCP
+9/9 -> virtual-sensor fixture — the whole ladder ~27-32 s)
 
 ## Or drive it yourself (agent-friendly)
 
-\`\`\`bash
+```bash
 ./scripts/pengux-live-run.sh /path/to/app.apk /tmp/px-run
 export PENGUDROID_AGENT_CMD=/tmp/px-run/agent.cmd PENGUDROID_AGENT_OUT=/tmp/px-run/agent.out
-bin/pengux cmd ping                     # agent round-trip
-bin/pengux cmd click_text "Start server" # tap by label, coordinates resolved
-bin/pengux cmd probe                    # live view tree (UI as data)
+bin/pengux cmd ping                     # agent round-trip, median ~15 ms
+bin/pengux cmd click_text "Start server"  # tap by label, coordinates resolved
+bin/pengux cmd probe                    # live view tree as data
 bin/pengux shot --frame-dir /tmp/px-run/frames --out screen.png
-python3 scripts/pengux-mcp-smoke.py /tmp/px-run app.apk   # MCP stdio e2e
-\`\`\`
+python3 scripts/pengux-mcp-smoke.py /tmp/px-run app.apk   # MCP stdio e2e (13 tools)
+```
 
-Requirements: Linux x86_64, ~5 GB free, no KVM/GPU/device needed. First run
-downloads the pinned Android 17 x86_64 runtime (~2.3 GB) and caches it.
-Measured on this kit: static triage ~133 ms, cold boot to live agent-controlled
-frame ~8.3 s, agent ping ~15 ms, guest-server API 11/11, native SDL game
-TuxRider ~47 FPS headless, Mindustry main menu captured to screenshot + video
-(`docs/evidence/game/`).
+## Virtual phone + sensors (all live-mutable, no restart)
 
-## Virtual sensors (new in 0.4.0)
+```bash
+bin/pengux device set --call ringing --radio on --sim on --network lte
+bin/pengux device set --accel 1,2,3 --motion shake --mag 50,-10,20
+```
+Native NDK/SDL apps see 11 real virtual sensors (accel, gyro, mag, gravity,
+linear acceleration, rotation vector, light, proximity, pressure, humidity,
+temperature), animated at rest, readings sourced live from the profile file.
 
-Native NDK/SDL apps now see 11 real, *live* virtual sensors (accelerometer,
-gyroscope, magnetometer, gravity, linear acceleration, rotation vector, light,
-proximity, pressure, humidity, temperature). They animate by default (device-at-
-rest drift) and are fully mutable from the profile or MCP:
+## Measured on this kit (headless: 2 vCPU, no KVM/GPU)
+- Static triage 133-136 ms · cold boot to agent-controlled frame ~8.3 s
+- Agent ping median ~15 ms · tap ack ~94 ms · view-tree probe ~12 ms
+- MCP 9/9, 13 tools · guest-server API 11/11 ×3
+- Native game TuxRider ~47 FPS headless; Mindustry menu rendered -> video
+  (`docs/evidence/game/mindustry-menu.mp4`)
 
-\`\`\`bash
-bin/pengux device set --motion drive --accel 0,0,12.5 --mag 50,-10,20
-bin/pengux device set --accel 1,2,3        # next poll sees it immediately
-\`\`\`
-
-Proof (needs only gcc): \`fixtures/sensors-app/run-test.sh\` links the real C
-NDK flow against \`bin/libpengudroid_shim.so\` and verifies values follow the
-profile across runs.
-
-Limits, plainly: WebView *chat* rendering stalls headless (software-GL Chromium
-init; see \`docs/PROJECT-JOURNEY.md\`), no GPU/mic/camera verification, and
-frame dumps capture only the main GL surface. Sensors are virtual by design
-(they listen to the profile, not hardware).
-EOF
+Limits, plainly: WebView *chat* surfaces stall headless (software-GL
+Chromium init; the agent loop and app APIs keep working); Java-framework
+SensorManager isn't wired; no mic/camera/real-GPU verification; frame dumps
+capture the main GL surface. Details: `docs/PROJECT-JOURNEY.md`.
+MDEOF
+sed -i "s/__VERSION__/$VERSION/g" "$STAGE/README.md"
 
 mkdir -p "$OUT"
 ARCHIVE="$OUT/$PKG.tar.xz"
