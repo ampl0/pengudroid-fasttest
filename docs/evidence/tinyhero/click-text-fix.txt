@@ -1,0 +1,22 @@
+# click_text: label resolution fixed (coordinate-free) — measured live
+
+Early runs: `click_text "Start server"` matched the *caption* "Port 8787 — tap
+Start server" (first DFS match, substring), and used getGlobalVisibleRect
+(window coords). Its click at (360,540.5) did nothing; a manual tap at
+(360,673) worked.
+
+Fixed in apphost.click_text:
+1. prefer the SHORTEST text containing the needle (exact button label beats a
+   longer caption);
+2. use screen-space geometry (getLocationOnScreen + getWidth/getHeight) — the
+   space the input pump dispatches in;
+3. when the closest clickable is a TextView label, keep climbing to the
+   enclosing control (MaterialButton / card row).
+
+Measured again on the same screen (no hardcoded coordinates):
+  click_text "Start server" -> rect (72,598,648,742) center 360,670  -> server LISTEN :4444
+  click_text "Stop server"   -> center 360,670                      -> server stopped
+  click_text "Start server"  -> center 360,670                      -> /api/health ok
+  click_text "Settings"      -> rect (72,886,418,982) center 245,934 -> SettingsActivity resumed
+The juicy +670 vs the old -540 is the caption-vs-button match, not a raw y
+offset; a manual coordinate tap at (360,673) validated the target was ~670.

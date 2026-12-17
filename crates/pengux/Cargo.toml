@@ -1,0 +1,21 @@
+[package]
+name = "pengux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Agent-native UX layer for PenguDroid: fast APK triage, live input commands, screenshots, device profiles and MCP."
+
+[lib]
+name = "pengux"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pengux"
+path = "src/main.rs"
+
+[dependencies]
+pengudroid-proto.workspace = true
+pengudroid-elf.workspace = true
+miniz_oxide.workspace = true
+serde_json = "1.0"

@@ -1,0 +1,147 @@
+name: build-and-package
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      live_e2e:
+        type: boolean
+        default: false
+        description: "Run the full live test ladder on an APK you supply (downloads the ~2.3 GB runtime via cache)"
+      apk_url:
+        type: string
+        description: "Public HTTPS URL of an APK to exercise live (required when live_e2e is true)"
+
+concurrency:
+  group: pengudroid-fasttest-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build, unit-test, package
+    # 22.04 because the pinned runtime targets it; the release .so's are
+    # glibc-generic and run on any modern x86_64 glibc distro.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            protobuf-compiler cmake pkg-config
+          rustup show
+
+      - name: Cargo cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Build (release, the 5 packaged artifacts)
+        run: |
+          cargo build --release -p pengux -p pengudroid-daemon -p pengudroid-cli \
+            -p pengudroid-shim -p pengudroid-gleshim
+
+      - name: Unit tests (agent-critical crates)
+        run: |
+          cargo test --release -p pengux -p pengudroid-proto -p pengudroid-daemon \
+            -p pengudroid-cli -- --skip create_context_and_swap_geometry
+          # --skip: that single gleshim test needs a real DRM/KMS dmabuf export,
+          # which headless CI cannot provide (fails identically on local boxes).
+
+      - name: Static smoke
+        run: |
+          target/release/pengux --version
+          target/release/pengux device show | head -3
+
+      - name: Package (make-release.sh)
+        run: tools/make-release.sh --out dist
+        env:
+          PENGUDROID_RELEASE_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '0.3.0-fasttest' }}
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pengudroid-fasttest
+          path: dist/*.tar.xz*
+          if-no-files-found: error
+
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.tar.xz*
+          generate_release_notes: true
+
+  live-e2e:
+    name: Live end-to-end ladder (opt-in)
+    # Only when the user clicks "Run workflow" with live_e2e=true + apk_url.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.live_e2e }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      APK_URL: ${{ inputs.apk_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            protobuf-compiler cmake pkg-config tesseract-ocr
+          rustup show
+
+      - name: Cargo cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-live-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-live-${{ runner.os }}-
+
+      - name: Runtime cache (~2.3 GB first fill, then reused)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pengudroid
+          key: runtime-x86_64-android17-v1
+
+      - name: Build
+        run: |
+          cargo build --release -p pengux -p pengudroid-daemon -p pengudroid-cli \
+            -p pengudroid-shim -p pengudroid-gleshim
+
+      - name: Fetch demo APK
+        run: |
+          echo "$APK_URL" | grep -qE '^https?://' || { echo "live_e2e needs apk_url (public HTTPS)"; exit 1; }
+          curl -fsSL -o demo.apk "$APK_URL"
+          ls -la demo.apk
+
+      - name: Full fast-test ladder
+        run: |
+          # GitHub's 'runner' user is non-root, so ART is happy and the kit
+          # runs as the current user without sudo or a pengu user.
+          tools/pengux-setup.sh
+          tools/pd-fastreport.sh "$PWD/demo.apk" /tmp/px-ci
+
+      - name: Upload live-test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-e2e-evidence
+          path: /tmp/px-ci
+          if-no-files-found: ignore

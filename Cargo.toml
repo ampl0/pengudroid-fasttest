@@ -1,0 +1,56 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/pengudroid-proto",
+    "crates/pengudroid-runtime",
+    "crates/pengudroid-dexvm",
+    "crates/pengudroid-socket",
+    "crates/pengudroid-input",
+    "crates/pengudroid-gui",
+    "crates/pengudroid-elf",
+    "crates/pengudroid-hostgpu",
+    "crates/pengudroid-gleshim",
+    "crates/pengudroid-vkshim",
+    "crates/pengudroid-daemon",
+    "crates/pengudroid-cli",
+    "crates/pengudroid-shim",
+    "crates/pengudroid-nativebridge",
+    "crates/pengudroid-device",
+    "crates/pengux",
+]
+
+[workspace.package]
+version = "0.3.0"
+edition = "2021"
+rust-version = "1.75"
+license = "Apache-2.0"
+authors = ["PenguDroid contributors"]
+description = "A no-KVM, no-container Android compatibility layer for Linux."
+
+[workspace.dependencies]
+pengudroid-runtime = { path = "crates/pengudroid-runtime" }
+pengudroid-dexvm = { path = "crates/pengudroid-dexvm" }
+libc = "0.2"
+miniz_oxide = "0.8"
+
+# Wayland: pure-Rust client backend (no libwayland-client headers needed at
+# build time). We deliberately disable the system "sys" backend so this builds
+# on machines without wayland dev packages.
+wayland-client = { version = "0.31", default-features = false }
+wayland-protocols = { version = "0.31", default-features = false, features = ["client", "unstable", "staging"] }
+
+pengudroid-proto = { path = "crates/pengudroid-proto" }
+pengudroid-socket = { path = "crates/pengudroid-socket" }
+pengudroid-input = { path = "crates/pengudroid-input" }
+pengudroid-elf = { path = "crates/pengudroid-elf" }
+pengudroid-nativebridge = { path = "crates/pengudroid-nativebridge" }
+pengudroid-hostgpu = { path = "crates/pengudroid-hostgpu" }
+pengudroid-gleshim = { path = "crates/pengudroid-gleshim" }
+pengudroid-device = { path = "crates/pengudroid-device" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,29 @@
+[package]
+name = "pengudroid-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The `pengudroid` command: run APKs, manage the daemon."
+
+[[bin]]
+name = "pengudroid"
+path = "src/main.rs"
+
+[dependencies]
+pengudroid-runtime.workspace = true
+pengudroid-dexvm.workspace = true
+pengudroid-input.workspace = true
+pengudroid-proto.workspace = true
+pengudroid-socket.workspace = true
+pengudroid-elf.workspace = true
+pengudroid-hostgpu.workspace = true
+pengudroid-nativebridge.workspace = true
+libc.workspace = true
+miniz_oxide.workspace = true
+roxmltree = "0.21.2"
+serde_json = "1.0.154"
+
+[dev-dependencies]
+pengudroid-proto.workspace = true
+pengudroid-socket.workspace = true

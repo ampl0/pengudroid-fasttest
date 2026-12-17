@@ -1,0 +1,51 @@
+{
+  "assets": {
+    "bytes": 99309,
+    "files": 1
+  },
+  "components": {
+    "activities": 4,
+    "providers": 1,
+    "receivers": 1,
+    "services": 0
+  },
+  "debuggable": true,
+  "dex": {
+    "classes": 6547,
+    "files": 3
+  },
+  "elapsed_ms": 139.496,
+  "hints": {
+    "compose": false,
+    "kotlin": true,
+    "react_native": false,
+    "unity": false,
+    "webview": true
+  },
+  "main_activity": "app.tinyhero.MainActivity",
+  "min_sdk": 24,
+  "native_abis": [],
+  "native_libs": [],
+  "package": "app.tinyhero",
+  "path": "/opt/apks/TinyHero-v1.2.1.apk",
+  "permissions": [
+    "android.permission.INTERNET",
+    "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.ACCESS_WIFI_STATE",
+    "android.permission.RECORD_AUDIO",
+    "android.permission.READ_EXTERNAL_STORAGE",
+    "android.permission.WRITE_EXTERNAL_STORAGE",
+    "android.permission.MANAGE_EXTERNAL_STORAGE",
+    "android.permission.CAMERA",
+    "app.tinyhero.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+  ],
+  "size_bytes": 5703644,
+  "target_sdk": 34,
+  "version_code": 4,
+  "version_name": "1.2.1",
+  "warnings": [
+    "uses WebView: hosted ART needs a readable WebView provider (runtime chmod 444 + PENGUDROID_WEBVIEW* flags); DexVM does not provide one",
+    "application is debuggable"
+  ],
+  "zip_entries": 912
+}

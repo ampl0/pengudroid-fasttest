@@ -1,0 +1,47 @@
+== default (no profile)
+METHOD                            CODE  REPLY
+isRadioOn                            3  false
+getCallState                        34  0
+getDataActivity                     36  0
+getDataState                        38  0
+getActivePhoneType                  40  1
+== pengux device set (simulate an incoming LTE call with ICC + IMEI)
+wrote /tmp/xdg-pengu/pengudroid/device.profile
+# PenguDroid virtual device profile (read live by the daemon telephony stub)
+radio_on = true
+call_state = ringing
+data_activity = none
+data_state = connected
+phone_type = gsm
+network_type = lte
+has_icc = true
+device_id = PENGUX-1
+imei = 350000000000001
+meid = A0000000000001
+== daemon telephony stub replies (read live, no daemon restart)
+METHOD                            CODE  REPLY
+isRadioOn                            3  true
+getCallState                        34  1
+getDataActivity                     36  0
+getDataState                        38  2
+getActivePhoneType                  40  1
+getNetworkTypeForSubscriber         64  13
+getDataNetworkType                  65  13
+getVoiceNetworkTypeForSubscriber    67  13
+hasIccCard                          68  true
+hasIccCardUsingSlotIndex            69  true
+getAllCellInfo                      72  [0 items]
+getDeviceId                        146  "PENGUX-1"
+getDeviceIdWithFeature             147  "PENGUX-1"
+getImeiForSlot                     148  "350000000000001"
+getPrimaryImei                     149  "350000000000001"
+getMeidForSlot                     151  "A0000000000001"
+getServiceStateForSlot             159  null
+getSignalStrength                  190  null
+== mutate call state live (ringing -> offhook, no restart)
+getCallState                        34  2
+getNetworkTypeForSubscriber         64  13
+hasIccCard                          68  true
+hasIccCardUsingSlotIndex            69  true
+getPrimaryImei                     149  "350000000000001"
+== reset profile

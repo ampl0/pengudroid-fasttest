@@ -1,0 +1,11 @@
+PASS  initialize  serverInfo={'name': 'pengux', 'version': '0.3.0'}
+PASS  tools/list  13 tools
+PASS  apk_triage  package=app.tinyhero version=1.2.1 classes=6547 elapsed_ms=246.084
+PASS  device_set + device_state  ringing/sim/lte -> reset
+PASS  screenshot (PNG image block)  720x1280 png=115014B saved=/tmp/px-bench/mcp-shot.png
+PASS  ui_dump (live view tree)  89 view lines
+PASS  wait  waited 150 ms
+PASS  tap (live input)  tap
+PASS  bad arguments return isError  missing numeric argument "x"
+
+ALL MCP CHECKS PASSED

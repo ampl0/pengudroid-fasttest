@@ -1,0 +1,13 @@
+PASS  index+manifest+sw+icon+qr  index=99309B qr=7156B
+PASS  health+state+netinfo  urls=['http://127.0.0.1:4444/', 'http://172.28.0.12:4444/']
+PASS  rooms+messages+reactions+delete  room=family msg=400cd474f7d549d1
+PASS  SSE two subscribers live message  hello+message on 2 SSE subscribers
+PASS  poll fallback+typing+presence+call  events=['room_created', 'message', 'reaction', 'room_cleared']
+PASS  upload+download sha256+collision  10240B sha256-ok collision=blob (2).bin
+PASS  chunked upload + Range  206 + suffix range
+PASS  fs manager + send-to-chat  mkdir/list/rename/send/delete
+PASS  path traversal blocked  400/403 on all traversal probes
+PASS  html upload forced download  attachment + sandbox CSP
+PASS  delete-all rooms + cleanup  rooms reset to general
+
+11/11 guest API checks passed

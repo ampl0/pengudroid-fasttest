@@ -1,0 +1,32 @@
+# Measured on: headless Linux container, 2 vCPU, no KVM, no GPU, llvmpipe/software GL
+# Everything is wall-clock from `tools/pengux-bench.py` / `pengux` client timings.
+
+## static triage (no runtime, no SDK needed)
+pengux triage --json  median of 5 runs    133-136 ms
+  (single cold run incl. process start: ~380 ms first pass)
+
+## cold launch of TinyHero (t0 = harness invocation incl. staging the binaries,
+## restarting the daemon, prepping 902 shim libraries)
+ART child (JNI_CreateJavaVM)               2.1 s
+ActivityThread attached                    3.1 s
+MainActivity resumed (first activity)      7.7 s
+agent command channel listening            7.9 s
+first .ppm frame file on disk              8.3 s
+first `pengux cmd ping` ack end-to-end     8.3 s
+harness staging + spawn itself             1.1 s
+
+Comparison: fast-test-kit pd-fast.sh measured "sway up -> launch -> first frame -> OCR" 32 s
+(their cold->first screenshot ~84 s incl. downloads/extract). Our number is 8.3 s to a
+renderable, agent-controlled frame on an identical-class headless llvmpipe host.
+
+## agent round-trips (full `pengux cmd` client, process spawn included ~1.4 ms)
+ping 30x   min 11.8  med 15.5  max 23.2 ms
+tap  10x   (inject down+up)        med ~94 ms
+probe (live view-tree dump + ack) ~12 ms
+while the guest main thread is hung inside ChatActivity WebView init, the agent loop
+stays responsive: ping med 11.7 ms, server API on :4444 still answers
+{"ok":true,...} — the control plane is independent of the render thread.
+
+## MCP stdio round-trips (persistent, no process spawn)
+screenshot (PPM->PNG in binary + PNG image block to client)   ~instant, 720x1280
+apk_triage over MCP                                              136-246 ms
