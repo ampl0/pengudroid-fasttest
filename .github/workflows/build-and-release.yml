@@ -86,6 +86,9 @@ jobs:
         with:
           files: dist/*.tar.xz*
           generate_release_notes: true
+          # Releases are also published by hand with the locally-validated
+          # tarball; on tag re-runs the assets already exist, so never fail.
+          skip-if-release-exists: true
 
   live-e2e:
     name: Live end-to-end ladder (opt-in)
