@@ -165,6 +165,32 @@ For agents: `pengux mcp` is a **stdio MCP server** (13 tools): `apk_triage`,
 client and your agent can triage, boot, inspect and click a real Android app
 headlessly.
 
+### Teach your coding agent about it (a Markdown skill)
+
+Cloning the repo gives your agent a ready-made skill at
+[`.opencode/skills/pengux/SKILL.md`](.opencode/skills/pengux/SKILL.md)
+(also shipped as a flat, copy-pasteable file:
+[`docs/agent-skill.md`](docs/agent-skill.md)). OpenCode discovers it
+automatically; any agent sees it advertised and can load it on demand to learn
+install, one-shot ladder, `pengux` driving, the 13 MCP tools and the live
+virtual phone/sensors:
+
+```text
+.opencode/skills/pengux/SKILL.md   ← auto-discovered by OpenCode in the repo
+```
+
+To use it in another tool/project, copy `docs/agent-skill.md` (or the
+`pengux/` folder) into one of these skill roots — no other setup:
+
+```text
+.opencode/skills/     (OpenCode)      ~/.config/opencode/skills/   (global)
+.claude/skills/       (Claude Code)   ~/.claude/skills/            (global)
+.agents/skills/       (Agent SDK)     ~/.agents/skills/            (global)
+```
+
+Then just mention `@pengux` (or ask your agent to load the skill) — the whole
+install/drive/MCP workflow becomes ground truth instead of guessing.
+
 ---
 
 ## Releases

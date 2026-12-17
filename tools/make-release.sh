@@ -70,6 +70,12 @@ cp "$ROOT"/docs/web-shots/* "$STAGE/docs/web-shots/" 2>/dev/null || true
 # The virtual-sensor fixture is a self-contained proof (needs only gcc + the shim).
 cp "$ROOT"/fixtures/sensors-app/app.c "$ROOT"/fixtures/sensors-app/run-test.sh "$STAGE/fixtures/sensors-app/"
 
+# Agent skill — a SKILL.md any coding agent (OpenCode/Claude/Agent SDK) auto-discovers
+# in the repo's .opencode/skills; also shipped flat as docs/agent-skill.md for copying.
+mkdir -p "$STAGE/.opencode/skills/pengux"
+cp "$ROOT"/.opencode/skills/pengux/SKILL.md "$STAGE/.opencode/skills/pengux/SKILL.md"
+cp "$ROOT"/docs/agent-skill.md "$STAGE/docs/"
+
 chmod 755 "$STAGE"/bin/* "$STAGE"/scripts/*.sh
 
 # Quoted heredoc: backticks and $ stay literal; __VERSION__ is substituted by
@@ -116,6 +122,14 @@ bin/pengux cmd probe                    # live view tree as data
 bin/pengux shot --frame-dir /tmp/px-run/frames --out screen.png
 python3 scripts/pengux-mcp-smoke.py /tmp/px-run app.apk   # MCP stdio e2e (13 tools)
 ```
+
+## Agent skill (for AI agents / Claude / OpenCode)
+This package also ships a ready-made skill: `.opencode/skills/pengux/SKILL.md`
+(auto-discovered by OpenCode in any agent working here) plus a flat copy at
+`docs/agent-skill.md`. Copy either into `.claude/skills/`, `.agents/skills/`
+or `~/.config/opencode/skills/` and call it as `@pengux`; it teaches an agent
+install, the one-shot ladder, `pengux` driving, the 13 MCP tools and the live
+virtual phone/sensors in one load.
 
 ## Virtual phone + sensors (all live-mutable, no restart)
 
