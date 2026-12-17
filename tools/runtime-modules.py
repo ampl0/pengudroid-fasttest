@@ -21,7 +21,10 @@ TARGET = "android17-x86_64"
 
 def digest(path):
     with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        h = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(65536), b""):
+            h.update(chunk)
+        return h.hexdigest()
 
 
 def relative(name):
@@ -494,7 +497,10 @@ def assemble(store, destination, layout="components"):
             archive = store / archive_name
             # Pin the open file through verification and extraction.
             with archive.open("rb") as stream:
-                if os.fstat(stream.fileno()).st_size != module["bytes"] or hashlib.file_digest(stream, "sha256").hexdigest() != module["sha256"]:
+                actual = hashlib.sha256()
+                for chunk in iter(lambda: stream.read(65536), b""):
+                    actual.update(chunk)
+                if os.fstat(stream.fileno()).st_size != module["bytes"] or actual.hexdigest() != module["sha256"]:
                     raise ValueError(f"module checksum mismatch: {archive_name}")
                 stream.seek(0)
                 with tarfile.open(fileobj=stream, mode="r:") as payload:
