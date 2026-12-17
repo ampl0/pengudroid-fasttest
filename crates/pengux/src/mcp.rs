@@ -163,11 +163,15 @@ fn tool_defs() -> Value {
         },
         {
             "name": "device_set",
-            "description": "Update virtual device state live. Fields: radio (on/off), call (idle/ringing/offhook), sim (on/off), imei, meid, device_id, network (lte/nr/...), data (connected/disconnected/...).",
+            "description": "Update virtual device state live. Telephony: radio (on/off), call (idle/ringing/offhook), sim (on/off), imei, meid, device_id, network (lte/nr/...), data (connected/disconnected/...). Sensors (read by native NDK/SDL apps): motion (none/idle/drive/shake), accel/gyro/mag/gravity/linear/rotation as x,y,z; light, proximity, pressure, humidity, temperature as numbers.",
             "inputSchema": {"type": "object", "properties": {
                 "radio": {"type": "string"}, "call": {"type": "string"}, "sim": {"type": "boolean"},
                 "imei": {"type": "string"}, "meid": {"type": "string"}, "device_id": {"type": "string"},
-                "network": {"type": "string"}, "data": {"type": "string"}
+                "network": {"type": "string"}, "data": {"type": "string"},
+                "motion": {"type": "string"}, "accel": {"type": "string"}, "gyro": {"type": "string"}, "mag": {"type": "string"},
+                "gravity": {"type": "string"}, "linear": {"type": "string"}, "rotation": {"type": "string"},
+                "light": {"type": "string"}, "proximity": {"type": "string"}, "pressure": {"type": "string"},
+                "humidity": {"type": "string"}, "temperature": {"type": "string"}
             }}
         },
         {

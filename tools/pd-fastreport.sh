@@ -90,6 +90,14 @@ if [ "$DO_MCP" = "1" ]; then
     }
 fi
 
+FIXTURE="$HERE/../fixtures/sensors-app/run-test.sh"
+if [ -f "$FIXTURE" ] && command -v gcc >/dev/null 2>&1; then
+    note "6. virtual sensors (native NDK fixture, same shim)"
+    ( cd "$(dirname "$FIXTURE")" && sh "$FIXTURE" ) 2>&1 | tail -4
+else
+    note "6. virtual sensors skipped (no $FIXTURE, or gcc unavailable)"
+fi
+
 if [ "$KEEP" = "1" ]; then
     note "leaving the guest running (--keep)"
 else

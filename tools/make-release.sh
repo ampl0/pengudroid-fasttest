@@ -11,7 +11,7 @@ set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd -- "$HERE/.." && pwd)
-VERSION="${PENGUDROID_RELEASE_VERSION:-0.3.0-fasttest}"
+VERSION="${PENGUDROID_RELEASE_VERSION:-0.4.0}"
 OUT="${PENGUDROID_RELEASE_OUT:-$ROOT/dist}"
 BUILD=0
 while [[ $# -gt 0 ]]; do
@@ -30,7 +30,11 @@ done
 
 if [ "$BUILD" = "1" ]; then
     . "$HOME/.cargo/env" 2>/dev/null || true
-    cargo build --release -p pengux -p pengudroid-daemon -p pengudroid-cli
+    # All 5 artifacts — the two shared libraries are separate cdylib crates and
+    # are NOT pulled in by the binaries' dependency graph, so they must be named
+    # explicitly or a stale pre-fix shim ships in the package (reproduced).
+    cargo build --release -p pengux -p pengudroid-daemon -p pengudroid-cli \
+                           -p pengudroid-shim -p pengudroid-gleshim
 fi
 
 SRC="$ROOT/target/release"
@@ -40,7 +44,7 @@ done
 
 PKG="pengudroid-fasttest-$VERSION"
 STAGE=$(mktemp -d)/$PKG
-mkdir -p "$STAGE"/{bin,scripts,docs/evidence/tinyhero}
+mkdir -p "$STAGE"/{bin,scripts,docs/evidence/tinyhero,docs/evidence/game,fixtures/sensors-app}
 
 cp "$SRC"/pengux "$SRC/pengudroid" "$SRC/pengudroid-daemon" \
    "$SRC/libpengudroid_shim.so" "$SRC/libpengudroid_gleshim.so" "$STAGE/bin/"
@@ -57,6 +61,13 @@ for d in PROJECT-JOURNEY IDEA-AND-PROCESS AI-REPRODUCE-GUIDE TINYHERO-END-TO-END
     cp "$ROOT/docs/$d.md" "$STAGE/docs/"
 done
 cp "$ROOT"/docs/evidence/tinyhero/* "$STAGE/docs/evidence/tinyhero/"
+for g in mindustry-menu-full.png mindustry-menu.mp4 mindustry-menu-thumb.png mindustry-mods.png; do
+    [ -f "$ROOT/docs/evidence/game/$g" ] && cp "$ROOT/docs/evidence/game/$g" "$STAGE/docs/evidence/game/"
+done
+cp "$ROOT"/docs/evidence/evidence-bundle.zip "$STAGE/docs/evidence/" 2>/dev/null || true
+
+# The virtual-sensor fixture is a self-contained proof (needs only gcc + the shim).
+cp "$ROOT"/fixtures/sensors-app/app.c "$ROOT"/fixtures/sensors-app/run-test.sh "$STAGE/fixtures/sensors-app/"
 
 chmod 755 "$STAGE"/bin/* "$STAGE"/scripts/*.sh
 
@@ -103,11 +114,30 @@ python3 scripts/pengux-mcp-smoke.py /tmp/px-run app.apk   # MCP stdio e2e
 Requirements: Linux x86_64, ~5 GB free, no KVM/GPU/device needed. First run
 downloads the pinned Android 17 x86_64 runtime (~2.3 GB) and caches it.
 Measured on this kit: static triage ~133 ms, cold boot to live agent-controlled
-frame ~8.3 s, agent ping ~15 ms, guest-server API 11/11.
+frame ~8.3 s, agent ping ~15 ms, guest-server API 11/11, native SDL game
+TuxRider ~47 FPS headless, Mindustry main menu captured to screenshot + video
+(`docs/evidence/game/`).
+
+## Virtual sensors (new in 0.4.0)
+
+Native NDK/SDL apps now see 11 real, *live* virtual sensors (accelerometer,
+gyroscope, magnetometer, gravity, linear acceleration, rotation vector, light,
+proximity, pressure, humidity, temperature). They animate by default (device-at-
+rest drift) and are fully mutable from the profile or MCP:
+
+\`\`\`bash
+bin/pengux device set --motion drive --accel 0,0,12.5 --mag 50,-10,20
+bin/pengux device set --accel 1,2,3        # next poll sees it immediately
+\`\`\`
+
+Proof (needs only gcc): \`fixtures/sensors-app/run-test.sh\` links the real C
+NDK flow against \`bin/libpengudroid_shim.so\` and verifies values follow the
+profile across runs.
 
 Limits, plainly: WebView *chat* rendering stalls headless (software-GL Chromium
-init; see \`docs/PROJECT-JOURNEY.md\`), no GPU/mic/camera verification, sensors
-are truthfully stubbed, and frame dumps capture only the main GL surface.
+init; see \`docs/PROJECT-JOURNEY.md\`), no GPU/mic/camera verification, and
+frame dumps capture only the main GL surface. Sensors are virtual by design
+(they listen to the profile, not hardware).
 EOF
 
 mkdir -p "$OUT"

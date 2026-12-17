@@ -10,10 +10,13 @@ fn help() {
          \n\
          USAGE:\n\
          \x20 pengux triage <app.apk> [--json]          static APK triage (no runtime, no SDK)\n\
-         \x20 pengux device [--file P] show [--json]     print virtual device profile (SIM/call/IMEI/network)\n\
+         \x20 pengux device [--file P] show [--json]     print virtual device profile (SIM/call/IMEI/network/sensors)\n\
          \x20 pengux device [--file P] set [flags]       update profile live (daemon reads it per telephony call)\n\
          \x20   flags: --reset --radio on|off --call idle|ringing|offhook --sim on|off\n\
          \x20          --imei N --meid N --device-id N --network lte|nr|... --data connected|...\n\
+         \x20          --motion none|idle|drive|shake --accel x,y,z --gyro x,y,z --mag x,y,z\n\
+         \x20          --gravity x,y,z --linear x,y,z --rotation x,y,z --light lux\n\
+         \x20          --proximity cm --pressure hPa --humidity % --temperature C\n\
          \x20 pengux cmd [--file P] [--out P] [--timeout-ms N] <command>\n\
          \x20                                              live tap/longpress/swipe/key/text/click_text/probe/back/ping\n\
          \x20 pengux shot --frame-dir DIR --out out.png   convert newest guest frame (PPM) to PNG\n\

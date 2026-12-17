@@ -21,6 +21,22 @@ pub struct DeviceProfile {
     pub device_id: String,
     pub imei: String,
     pub meid: String,
+    // Virtual sensors (native NDK/SDL apps read these through ASensorManager*).
+    // Values are raw strings kept in the same key=value format the shim parses:
+    // "x,y,z" for axis sensors, a single float for scalar ones, and a motion
+    // preset name for ambient animated drift.
+    pub accelerometer: String,
+    pub gyroscope: String,
+    pub magnetometer: String,
+    pub gravity: String,
+    pub linear_acceleration: String,
+    pub rotation_vector: String,
+    pub light: String,
+    pub proximity: String,
+    pub pressure: String,
+    pub humidity: String,
+    pub temperature: String,
+    pub motion: String,
 }
 
 impl Default for DeviceProfile {
@@ -36,6 +52,18 @@ impl Default for DeviceProfile {
             device_id: String::new(),
             imei: String::new(),
             meid: String::new(),
+            accelerometer: "0,0,9.8".into(),
+            gyroscope: "0,0,0".into(),
+            magnetometer: "50,-10,20".into(),
+            gravity: "0,0,9.8".into(),
+            linear_acceleration: "0,0,0".into(),
+            rotation_vector: "0,0,0".into(),
+            light: "120".into(),
+            proximity: "-1".into(),
+            pressure: "1013.25".into(),
+            humidity: "45".into(),
+            temperature: "25".into(),
+            motion: "idle".into(),
         }
     }
 }
@@ -46,6 +74,14 @@ fn parse_bool(s: &str) -> Option<bool> {
         "0" | "false" | "no" | "off" | "disabled" => Some(false),
         _ => None,
     }
+}
+
+fn parse_vec3(s: &str) -> Option<[f32; 3]> {
+    let mut parts = s.splitn(3, ',');
+    let a = parts.next()?.trim().parse().ok()?;
+    let b = parts.next()?.trim().parse().ok()?;
+    let c = parts.next()?.trim().parse().ok()?;
+    Some([a, b, c])
 }
 
 fn call_name(v: &str) -> String {
@@ -143,6 +179,24 @@ impl DeviceProfile {
                 "device_id" => p.device_id = value.to_string(),
                 "imei" => p.imei = value.to_string(),
                 "meid" => p.meid = value.to_string(),
+                // Virtual sensor values (kept as raw text for the shim).
+                "accelerometer" | "accel" => p.accelerometer = value.to_string(),
+                "gyroscope" | "gyro" => p.gyroscope = value.to_string(),
+                "magnetometer" | "mag" | "magnetic_field" => p.magnetometer = value.to_string(),
+                "gravity" => p.gravity = value.to_string(),
+                "linear_acceleration" | "linear" => p.linear_acceleration = value.to_string(),
+                "rotation_vector" | "rotation" => p.rotation_vector = value.to_string(),
+                "light" | "lux" => p.light = value.to_string(),
+                "proximity" => p.proximity = value.to_string(),
+                "pressure" => p.pressure = value.to_string(),
+                "humidity" => p.humidity = value.to_string(),
+                "temperature" | "ambient_temperature" => p.temperature = value.to_string(),
+                "motion" => {
+                    match value.trim().to_ascii_lowercase().as_str() {
+                        "none" | "idle" | "drive" | "shake" => p.motion = value.trim().to_ascii_lowercase(),
+                        other => p.motion = other.to_string(),
+                    }
+                }
                 _ => {}
             }
         }
@@ -162,6 +216,19 @@ impl DeviceProfile {
         out.push_str(&format!("device_id = {}\n", self.device_id));
         out.push_str(&format!("imei = {}\n", self.imei));
         out.push_str(&format!("meid = {}\n", self.meid));
+        out.push_str("# Virtual sensors (native NDK/SDL apps read these live)\n");
+        out.push_str(&format!("motion = {}\n", self.motion));
+        out.push_str(&format!("accelerometer = {}\n", self.accelerometer));
+        out.push_str(&format!("gyroscope = {}\n", self.gyroscope));
+        out.push_str(&format!("magnetometer = {}\n", self.magnetometer));
+        out.push_str(&format!("gravity = {}\n", self.gravity));
+        out.push_str(&format!("linear_acceleration = {}\n", self.linear_acceleration));
+        out.push_str(&format!("rotation_vector = {}\n", self.rotation_vector));
+        out.push_str(&format!("light = {}\n", self.light));
+        out.push_str(&format!("proximity = {}\n", self.proximity));
+        out.push_str(&format!("pressure = {}\n", self.pressure));
+        out.push_str(&format!("humidity = {}\n", self.humidity));
+        out.push_str(&format!("temperature = {}\n", self.temperature));
         out
     }
 
@@ -193,6 +260,18 @@ impl DeviceProfile {
             "device_id": self.device_id,
             "imei": self.imei,
             "meid": self.meid,
+            "accelerometer": self.accelerometer,
+            "gyroscope": self.gyroscope,
+            "magnetometer": self.magnetometer,
+            "gravity": self.gravity,
+            "linear_acceleration": self.linear_acceleration,
+            "rotation_vector": self.rotation_vector,
+            "light": self.light,
+            "proximity": self.proximity,
+            "pressure": self.pressure,
+            "humidity": self.humidity,
+            "temperature": self.temperature,
+            "motion": self.motion,
         })
     }
 
@@ -213,6 +292,31 @@ impl DeviceProfile {
             "device_id" => self.device_id = value.trim_matches('"').to_string(),
             "imei" => self.imei = value.trim_matches('"').to_string(),
             "meid" => self.meid = value.trim_matches('"').to_string(),
+            // Virtual sensors. Axis sensors expect "x,y,z"; scalars a number;
+            // motion is a preset name. Passed through verbatim to the shim.
+            "accelerometer" | "accel" => {
+                let v = value.trim_matches('"');
+                if !v.is_empty() && parse_vec3(v).is_none() {
+                    return Err(format!("invalid accel value: {value} (want x,y,z)"));
+                }
+                self.accelerometer = v.to_string();
+            }
+            "gyroscope" | "gyro" => self.gyroscope = value.trim_matches('"').to_string(),
+            "magnetometer" | "mag" | "magnetic_field" => self.magnetometer = value.trim_matches('"').to_string(),
+            "gravity" => self.gravity = value.trim_matches('"').to_string(),
+            "linear_acceleration" | "linear" => self.linear_acceleration = value.trim_matches('"').to_string(),
+            "rotation_vector" | "rotation" => self.rotation_vector = value.trim_matches('"').to_string(),
+            "light" | "lux" => self.light = value.trim_matches('"').to_string(),
+            "proximity" => self.proximity = value.trim_matches('"').to_string(),
+            "pressure" => self.pressure = value.trim_matches('"').to_string(),
+            "humidity" => self.humidity = value.trim_matches('"').to_string(),
+            "temperature" | "ambient_temperature" => self.temperature = value.trim_matches('"').to_string(),
+            "motion" => {
+                match value.trim().to_ascii_lowercase().as_str() {
+                    "none" | "idle" | "drive" | "shake" => self.motion = value.trim().to_ascii_lowercase(),
+                    other => return Err(format!("invalid motion value: {other} (none|idle|drive|shake)")),
+                }
+            }
             other => return Err(format!("unknown device field: {other}")),
         }
         Ok(())
@@ -272,7 +376,7 @@ pub fn run(args: &[String]) -> i32 {
     }
     let path = resolve_profile_path(path_override.as_deref());
     let Some(sub) = rest.first().map(String::as_str) else {
-        eprintln!("usage: pengux device [--file PATH] show [--json] | set [--reset] [--radio on|off] [--call idle|ringing|offhook] [--sim on|off] [--imei N] [--meid N] [--device-id N] [--network lte|nr|...] [--data connected|...]");
+        eprintln!("usage: pengux device [--file PATH] show [--json] | set [--reset] [--radio on|off] [--call idle|ringing|offhook] [--sim on|off] [--imei N] [--meid N] [--device-id N] [--network lte|nr|...] [--data connected|...] [--motion none|idle|drive|shake] [--accel x,y,z] [--gyro x,y,z] [--mag x,y,z] [--gravity x,y,z] [--linear x,y,z] [--rotation x,y,z] [--light lux] [--proximity cm] [--pressure hPa] [--humidity %] [--temperature C]");
         return 2;
     };
     match sub {
@@ -298,7 +402,9 @@ pub fn run(args: &[String]) -> i32 {
                 match flag {
                     "--reset" => profile = DeviceProfile::default(),
                     "--json" => json = true,
-                    "--radio" | "--call" | "--sim" | "--imei" | "--meid" | "--device-id" | "--network" | "--data" | "--data-activity" | "--phone-type" => {
+                    "--radio" | "--call" | "--sim" | "--imei" | "--meid" | "--device-id" | "--network" | "--data" | "--data-activity" | "--phone-type"
+                        | "--motion" | "--accel" | "--gyro" | "--mag" | "--magnetometer" | "--gravity" | "--linear" | "--rotation" | "--rotation-vector"
+                        | "--light" | "--lux" | "--proximity" | "--pressure" | "--humidity" | "--temperature" => {
                         j += 1;
                         let Some(val) = rest.get(j) else {
                             eprintln!("pengux device: {flag} needs a value");
@@ -315,6 +421,18 @@ pub fn run(args: &[String]) -> i32 {
                             "--meid" => "meid",
                             "--network" => "network",
                             "--data" => "data",
+                            "--motion" => "motion",
+                            "--accel" => "accelerometer",
+                            "--gyro" => "gyroscope",
+                            "--mag" | "--magnetometer" => "magnetometer",
+                            "--gravity" => "gravity",
+                            "--linear" => "linear_acceleration",
+                            "--rotation" | "--rotation-vector" => "rotation_vector",
+                            "--light" | "--lux" => "light",
+                            "--proximity" => "proximity",
+                            "--pressure" => "pressure",
+                            "--humidity" => "humidity",
+                            "--temperature" => "temperature",
                             _ => unreachable!(),
                         };
                         if let Err(e) = profile.apply(key, val) {
@@ -391,5 +509,34 @@ mod tests {
         assert_eq!(p.network_type, "nr");
         assert_eq!(p.imei, "123");
         assert!(p.apply_json(serde_json::json!({"bogus": 1}).as_object().unwrap()).is_err());
+    }
+
+    #[test]
+    fn sensor_keys_roundtrip_and_apply() {
+        let src = "motion = drive\naccelerometer = 1,2,3\ngyroscope = 0,0,0\nmagnetometer = 50,-10,20\nlight = 88\nproximity = 0.5\n";
+        let p = DeviceProfile::parse(src);
+        assert_eq!(p.motion, "drive");
+        assert_eq!(p.accelerometer, "1,2,3");
+        assert_eq!(p.gyroscope, "0,0,0");
+        assert_eq!(p.magnetometer, "50,-10,20");
+        assert_eq!(p.light, "88");
+        assert_eq!(p.proximity, "0.5");
+        // render -> parse roundtrip keeps them.
+        let again = DeviceProfile::parse(&p.render());
+        assert_eq!(p, again);
+
+        let mut q = DeviceProfile::default();
+        q.apply("accel", "7,8,9").unwrap();
+        q.apply("gyro", "1,1,1").unwrap();
+        q.apply("mag", "2,2,2").unwrap();
+        q.apply("motion", "shake").unwrap();
+        q.apply("light", "1200").unwrap();
+        assert_eq!(q.accelerometer, "7,8,9");
+        assert_eq!(q.gyroscope, "1,1,1");
+        assert_eq!(q.magnetometer, "2,2,2");
+        assert_eq!(q.motion, "shake");
+        assert_eq!(q.light, "1200");
+        assert!(q.apply("motion", "bogus").is_err());
+        assert!(q.apply("accel", "not,a,vec").is_err());
     }
 }

@@ -195,8 +195,10 @@ In order:
   about CoD/etc. gameplay or dedicated-GPU rendering is verified here.
 - **Mic / camera.** Real-device only; TinyHero's "Phone access" test button
   cannot be meaningfully exercised headless.
-- **Sensors.** Shim stays stubbed — no fake sensor data (`ASensorManager_*`
-  returns an empty list).
+- **Sensors are virtual by design** (resolved in v0.4.0 — see §9): native apps
+  see 11 real, animated, live-mutable readings; they follow the device profile
+  rather than any hardware. The Java-framework `SensorManager` (used by Java
+  apps rather than NDK apps) is not yet wired end-to-end.
 - **Frame capture surface.** Only the main GL surface (s0) appears in `pengux
   shot`; use the **view-tree dump** as the agent's ground truth for screens
   that render off the main surface.
@@ -239,3 +241,82 @@ In order:
 - `click_text` already resolves the real target (shortest label + screen
   coords + clickable-label skip, live-verified); next could be an "OCR-only"
   fallback when no view-tree match exists (frames with no TextView).
+
+## 9. Virtual sensors (v0.4.0)
+
+The last "honest limit" on the list — native apps saw an **empty** sensor list
+(`getSensorList` → 0, `getDefaultSensor` → NULL), so any tilt/pedometer/temp
+feature silently disabled itself. This version replaces the stubs with real,
+profile-driven virtual sensors.
+
+### What a native app now sees (ASensorManager_*)
+
+- `getInstance` / `getInstanceForPackage` → a stable manager.
+- `getDefaultSensor(type)` → a non-NULL, stable handle for 11 sensors:
+  accelerator, magnetic field, gyroscope, light, pressure, proximity, gravity,
+  linear acceleration, rotation vector, relative humidity, ambient
+  temperature.
+- `getSensorList` → 11 distinct, resolvable handles (the NDK `ASensorList`
+  semantics: an array of pointer values, each `list[i]` usable directly).
+- `createEventQueue` / `enableSensor` / `getEvents` → real events with a
+  monotonic timestamp and the values below, at the **caller's struct stride**
+  (from `events[0].version`, so it works regardless of NDK header generation).
+- `ASensor_getName/Vendor/StringType/Type/MinDelay/Resolution/MaxRange/
+  FifoMaxEventCount/ReportingMode/isWakeUpSensor` all answer per-type.
+
+### Where the values come from — the same live-mutable profile
+
+Sensors reuse the `device.profile` the daemon and `pengux device` already
+share, re-read on every event batch:
+
+```text
+motion = idle                      # none | idle | drive | shake
+accelerometer = 0,0,9.8            # m/s^2 ; gyroscope = 0,0,0 (rad/s)
+magnetometer = 50,-10,20           # µT    ; light = 120 (lux)
+proximity = -1                     # cm (<0 far) ; pressure = 1013.25 hPa
+humidity = 45                      # %    ; temperature = 25 °C
+gravity = 0,0,9.8 ; linear_acceleration = 0,0,0 ; rotation_vector = 0,0,0
+```
+
+`motion = idle` (default) adds a tiny desk-tremor drift to the axes, so a game
+that *polls* sees a live, moving stream with no configuration. `--motion shake`
+is unmistakable for jolt detection. An agent (or you) sets values live:
+
+```sh
+pengux device set --accel 1,2,3 --motion drive --mag 50,-10,20
+pengux device set --accel 7,8,9     # next poll reads exactly this
+```
+
+The MCP `device_set` tool accepts the same keys, so any agent can steer a
+game's sensor input mid-run.
+
+### Proof (not claimed — reproduced)
+
+- Rust unit tests (`pengudroid-shim/src/sensors.rs`): registry handles/types,
+  profile parsing + defaults, event delivery at caller stride, **live profile
+  mutation** picked up on the next poll, idle-motion liveliness.
+- **Real C fixture** `fixtures/sensors-app/`: app.c links
+  `libpengudroid_shim.so` as a normal `DT_NEEDED` dependency (exactly how an
+  NDK game links it) and runs the whole documented flow. Run
+  `fixtures/sensors-app/run-test.sh`. It proves: instance ok, 11-sensor list
+  with resolvable handles, `getDefaultSensor` types, queue enable + `hasEvents`,
+  events delivered with `ts>0` and values equal to the profile
+  (`accelerometer = 5,6,7` arrives as `x=5 y=6 z=7`), then — same binary, new
+  profile (`9,10,11`) — arrives as `x=9 y=10 z=11`. Gated as
+  `crates/pengudroid-shim/tests/sensors_app.rs`.
+
+### Three ABI lessons the fixture caught
+
+1. **`ASensorList` is an array of pointers, not of structs.** The documented
+   `list[i]` is an `ASensor const*` directly; returning the base of the
+   descriptor array makes `list[0]` read the first field (`type=1`) as if it
+   were a pointer. Fixed with a cached array of sensor-handle addresses.
+2. **`ASensor_getName` must return a NUL-terminated `const char*`.** Storing
+   Rust `&str` (ptr+len) made `%s` run through the adjacent fields into a
+   200-byte blob. Switching the descriptor strings to `c"..."` literals fixed
+   it.
+3. **Respect the caller's event stride.** `ASensorEvent` size has changed
+   across NDK generations; the caller sets `events[0].version =
+   sizeof(ASensorEvent)`, so we write headers and the `un` union at the fixed
+   offsets and honor that stride — never assuming 104 bytes.
+

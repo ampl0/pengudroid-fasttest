@@ -46,14 +46,25 @@ real main menu renders and captures to screenshot + video —
 [`docs/PROJECT-JOURNEY.md#native-game-build/verification`](docs/PROJECT-JOURNEY.md)
 for the full battle log.
 
+**Virtual sensors** (v0.4.0): native apps now see 11 real sensors —
+accelerometer, gyroscope, magnetometer, gravity, linear acceleration, rotation
+vector, light, proximity, pressure, humidity, temperature. They animate at
+rest by default and are **live-mutable** from the same device profile the
+telephony stubs use (`pengux device set --accel 1,2,3 --motion shake`, or the
+`device_set` MCP tool). The NDK `ASensorManager_*` flow is proven through a
+real C fixture (`fixtures/sensors-app/`) that links the shim as a normal
+`DT_NEEDED` dependency, enumerates 11 sensors, enables a queue, delivers
+events at the caller's struct stride, and follows profile changes between
+runs — see [`docs/PROJECT-JOURNEY.md#virtual-sensors`](docs/PROJECT-JOURNEY.md#virtual-sensors).
+
 - [`docs/PROJECT-JOURNEY.md`](docs/PROJECT-JOURNEY.md) — the whole story
 - [`docs/IDEA-AND-PROCESS.md`](docs/IDEA-AND-PROCESS.md) — design rationale
 - [`docs/AI-REPRODUCE-GUIDE.md`](docs/AI-REPRODUCE-GUIDE.md) — reproduce it
 - [`docs/TINYHERO-END-TO-END.md`](docs/TINYHERO-END-TO-END.md) — the verified run
 - [`docs/VS-FAST-TEST-KIT.md`](docs/VS-FAST-TEST-KIT.md) — vs fast-test-kit
 - [`docs/LANDSCAPE-AGENT-TOOLING.md`](docs/LANDSCAPE-AGENT-TOOLING.md) — vs Waydroid/Drion/ReDroid/RustyDroid
-- [`docs/evidence/`](docs/evidence/) — screenshots, the game video, probe reports
-  (also as one compressed bundle: `docs/evidence/evidence-bundle.zip`)
+- [`docs/evidence/`](docs/evidence/) — screenshots, the game video, sensor-fixture
+  log, probe reports (also as one compressed bundle: `docs/evidence/evidence-bundle.zip`)
 
 Quick start:
 
