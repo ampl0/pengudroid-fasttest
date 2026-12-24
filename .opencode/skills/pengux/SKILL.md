@@ -22,10 +22,10 @@ in either. That root is one directory above this skill's folder
 
 ```bash
 # inside the extracted tarball (or the source checkout), same root:
-./scripts/pengux-setup.sh          # non-root user + pinned Android 17 runtime (~2.3 GB, cached) + WebView fix
+./scripts/pengux-setup.sh          # non-root user + pinned Android 17 runtime (~1.0 GB download, ~2.5 GiB unpacked, cached) + WebView fix
 ```
 
-Requirements: 64-bit Linux, ~5 GB free disk, an unprivileged user account.
+Requirements: 64-bit Linux, ~5 GiB steady-state free disk (provisioning checks 12 GiB free), 2 GiB RAM minimum recommended, an unprivileged user account.
 First run downloads and caches the runtime; later installs are instant.
 Environment variables you may need to set (see `bin/pengux --help` and the
 scripts): `PENGUDROID_AGENT_CMD`, `PENGUDROID_AGENT_OUT`, `PENGUX_FRAME_DIR`,

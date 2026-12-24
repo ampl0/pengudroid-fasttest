@@ -23,8 +23,8 @@ and native NDK/SDL games — all without a KVM hypervisor, a GPU, a display, or 
 physical device.
 
 The prebuilt package ships the full engine plus an installer that provisions
-the pinned Android 17 x86_64 runtime once (~2.3 GB) and caches it. It runs as
-any unprivileged user.
+the pinned Android 17 x86_64 runtime once (~1.0 GB download; ~2.5 GiB unpacked)
+and caches it. It runs as any unprivileged user.
 
 ---
 
@@ -36,8 +36,15 @@ tar xf pengudroid-fasttest-0.5.2.tar.xz && cd pengudroid-fasttest-0.5.2
 ./scripts/pd-fastreport.sh /path/to/app.apk   # full test ladder in one shot
 ```
 
-**Requirements:** 64-bit Linux, ~5 GB free disk, no KVM/GPU/device/display.
-Target platform: Android 17 / API 37, x86_64.
+**Requirements:** 64-bit Linux, no KVM/GPU/device/display. Target platform:
+Android 17 / API 37, x86_64. Footprint: kit download **4.5 MB** (10 MB
+unpacked), runtime download **~1.0 GB** (~2.5 GiB on disk, ~3.5 GiB with the
+cached archive), ~5 GiB steady-state free disk (provisioning checks for
+**12 GiB free**), and **2 GiB RAM minimum** recommended (measured single-guest
+peak ~0.32 GiB; 4 GiB comfortable). See
+[`docs/TESTING.md`](docs/TESTING.md#footprint-and-memory) and
+[`docs/TESTING.md`](docs/TESTING.md) for the documented test matrix and
+evidence.
 
 What `pd-fastreport.sh` gives you in ~30 s:
 
@@ -278,6 +285,7 @@ license.
 
 ## Documentation
 
+- [`docs/TESTING.md`](docs/TESTING.md) — test matrix, live probes, evidence and footprint/memory measurements
 - [`docs/RELEASE-0.5.2.md`](docs/RELEASE-0.5.2.md) — 0.5.2 notes: `_ctype_` ABI fix, F-Droid eSpeak NG validation
 - [`docs/RELEASE-0.5.1.md`](docs/RELEASE-0.5.1.md) — 0.5.1 notes: paced silent audio sink, TTS service plumbing, evidence
 - [`docs/RELEASE-0.5.0.md`](docs/RELEASE-0.5.0.md) — 0.5.0 notes: Unicode `text`, window-geometry fix, evidence

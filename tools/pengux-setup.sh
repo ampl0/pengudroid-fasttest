@@ -5,8 +5,8 @@
 #
 # What it does:
 #   * finds this package's binaries (bin/ here, or a checkout's target/release),
-#   * provisions the Android 17 x86_64 runtime (downloads ~2.3 GB the first time,
-#     cached at $XDG_CACHE_HOME/pengudroid or ~/.cache/pengudroid),
+#   * provisions the Android 17 x86_64 runtime (downloads ~1.0 GB the first time;
+#     ~2.5 GiB unpacked; cached at $XDG_CACHE_HOME/pengudroid or ~/.cache/pengudroid),
 #   * applies the WebView writable-DEX fix (a GSI extraction bug), and
 #   * verifies: `pengux --version`, `pengux device show`, and triage on a sample
 #     APK if one is present.
@@ -56,7 +56,7 @@ echo "pengux-setup: binaries: $TARGET"
 echo "pengux-setup: runtime user: $RUNTIME_USER"
 
 # 1. Provision the Android runtime (uses the pinned GSI image, cached).
-echo "pengux-setup: provisioning the Android 17 x86_64 runtime (first run downloads ~2.3 GB)..."
+echo "pengux-setup: provisioning the Android 17 x86_64 runtime (first run downloads ~1.0 GB, unpacks ~2.5 GiB)..."
 pengux_as "$RUNTIME_USER" "$TARGET/pengudroid" runtime --download
 
 # 2. WebView fix: GSI extraction leaves webview.apk writable -> ART rejects it.

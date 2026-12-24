@@ -14,7 +14,7 @@ shell whose own text mentions that name — the shell kills itself.
 2. **Prove downstream.** A tap is proven when the *server health endpoint*
    answers and the button re-labels, not when an exit code is 0.
 3. **Warm the stack once.** Snapshot the cached runtime; each relaunch must not
-   re-download 2.3 GB.
+   re-download ~1.0 GB.
 4. **Same-architecture ONLY.** This build is x86_64 ART. ARM APKs with native
    `.so`s need real hardware; TinyHero is pure Kotlin/Ktor so it runs.
 
