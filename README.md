@@ -286,6 +286,7 @@ license.
 ## Documentation
 
 - [`docs/TESTING.md`](docs/TESTING.md) — test matrix, live probes, evidence and footprint/memory measurements
+- [`docs/FOOTBALL-3D-TEST.md`](docs/FOOTBALL-3D-TEST.md) — live 3D football game test (Aveon Eleven) with screenshots and limits
 - [`docs/RELEASE-0.5.2.md`](docs/RELEASE-0.5.2.md) — 0.5.2 notes: `_ctype_` ABI fix, F-Droid eSpeak NG validation
 - [`docs/RELEASE-0.5.1.md`](docs/RELEASE-0.5.1.md) — 0.5.1 notes: paced silent audio sink, TTS service plumbing, evidence
 - [`docs/RELEASE-0.5.0.md`](docs/RELEASE-0.5.0.md) — 0.5.0 notes: Unicode `text`, window-geometry fix, evidence

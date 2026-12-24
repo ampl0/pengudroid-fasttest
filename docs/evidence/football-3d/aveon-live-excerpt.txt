@@ -1,0 +1,56 @@
+  package : com.aistudio.apexeleven.kfxqzm
+  display : 720x1280 (portrait default)
+  activity: com.example.MainActivity
+apphost: calling handleBindApplication for com.aistudio.apexeleven.kfxqzm
+apphost: handleBindApplication returned normally
+apphost: handleLaunchActivity returned an Activity for com.example.MainActivity
+[pengudroid:log] INFO Surface: Creating surface for consumer unnamed-118353-0 with slotExpansion=1 for 64 slots
+[pengudroid:log] INFO Surface: Creating surface for consumer [BBQ] pengudroid#0(BLAST Consumer)0 with slotExpansion=1 for 64 slots
+[pengudroid:log] INFO Surface: Creating surface for consumer unnamed-118353-1 with slotExpansion=1 for 64 slots
+[pengudroid:log] INFO Surface: Creating surface for consumer unnamed-118353-2 with slotExpansion=1 for 64 slots
+[blast] update: enter ptr=0x588a1aada030 sc=0x588a1adbf200 720x1280 fmt=0xffffffff
+[blast] update 720x1280 fmt=0xffffffff
+[gleshim] wrote /tmp/opencode/test-aveon2/frames/frame.s0frame1.ppm (720x1280)
+[gleshim] wrote /tmp/opencode/test-aveon2/frames/frame.s0frame2.ppm (720x1280)
+views: 1 window root(s) at +23153542 ms
+agent: command "c118438-0-324695911|tap 360 553"
+agent: ack c118438-0-324695911 ok tap
+[pengudroid:log] ERROR android.media.AudioTrack: Error code -3 when initializing AudioTrack.
+[pengudroid:log] INFO Surface: Creating surface for consumer unnamed-118353-3 with slotExpansion=1 for 64 slots
+[pengudroid:log] INFO Surface: Creating surface for consumer unnamed-118353-4 with slotExpansion=1 for 64 slots
+[blast] update: enter ptr=0x588a1b3208b0 sc=0x588a1adbf200 720x1280 fmt=0xfffffffd
+[blast] update 720x1280 fmt=0xfffffffd
+[pengudroid:log] INFO Surface: Creating surface for consumer unnamed-118353-5 with slotExpansion=1 for 64 slots
+[pengudroid:log] INFO Surface: Creating surface for consumer unnamed-118353-6 with slotExpansion=1 for 64 slots
+[blast] update: enter ptr=0x588a1b333c80 sc=0x588a1b32b780 720x1280 fmt=0x4
+[blast] update 720x1280 fmt=0x4
+[blast] Surface.copyFrom(queue) -> 0x588a1b32f900
+[gleshim] wrote /tmp/opencode/test-aveon2/frames/frame.s0frame47.ppm (720x1280)
+[gleshim] wrote /tmp/opencode/test-aveon2/frames/frame.s0frame60.ppm (720x1280)
+[pengudroid:log] ERROR android.media.AudioTrack: Error code -3 when initializing AudioTrack.
+[pengudroid:log] ERROR android.media.AudioTrack: Error code -3 when initializing AudioTrack.
+agent: command "c118650-0-510295876|swipe 154 1131 260 980 800"
+agent: ack c118650-0-510295876 ok swipe
+agent: command "c118662-0-372188150|tap 332 940"
+agent: ack c118662-0-372188150 ok tap
+[pengudroid:log] ERROR android.media.AudioTrack: Error code -3 when initializing AudioTrack.
+agent: command "c118670-0-504769255|tap 500 1148"
+agent: ack c118670-0-504769255 ok tap
+agent: command "c118678-0-628275316|tap 632 1148"
+agent: ack c118678-0-628275316 ok tap
+[pengudroid:log] ERROR android.media.AudioTrack: Error code -3 when initializing AudioTrack.
+[pengudroid:log] ERROR android.media.AudioTrack: Error code -3 when initializing AudioTrack.
+agent: command "c118686-0-780936020|tap 500 1148"
+agent: ack c118686-0-780936020 ok tap
+agent: command "c118694-0-979520059|tap 360 700"
+agent: ack c118694-0-979520059 ok tap
+agent: command "c118706-0-106722307|tap 360 450"
+agent: ack c118706-0-106722307 ok tap
+[pengudroid:log] ERROR android.media.AudioTrack: Error code -3 when initializing AudioTrack.
+[pengudroid:log] ERROR android.media.AudioTrack: Error code -3 when initializing AudioTrack.
+[pengudroid:log] ERROR android.media.AudioTrack: Error code -3 when initializing AudioTrack.
+[pengudroid:log] ERROR android.media.AudioTrack: Error code -3 when initializing AudioTrack.
+[pengudroid:log] ERROR android.media.AudioTrack: Error code -3 when initializing AudioTrack.
+[pengudroid:log] ERROR android.media.AudioTrack: Error code -3 when initializing AudioTrack.
+[pengudroid:log] ERROR android.media.AudioTrack: Error code -3 when initializing AudioTrack.
+[pengudroid:log] ERROR android.media.AudioTrack: Error code -3 when initializing AudioTrack.

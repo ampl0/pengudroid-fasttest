@@ -73,6 +73,22 @@ Interactive agent validation uses `tools/pengux-live-run.sh` plus
 The eSpeak NG run also caught the Bionic `_ctype_` pointer-ABI bug fixed in
 0.5.2; see `docs/RELEASE-0.5.2.md`.
 
+## Live 3D football game test
+
+- **Aveon Eleven 1.0** (`com.aistudio.apexeleven.kfxqzm`, GitHub
+  `Bmj62/AVEONELEVEN` release `latest`, 21,266,991 bytes) — pure
+  Kotlin/Compose + OpenGL ES 2.0. Verified menu, quick exhibition match, 3D
+  pitch/stadium/players, HUD/radar, touch joystick and buttons, simulation
+  advancing to `8'` with score `0-1`, ~18.4 captured swap-frames/s, guest
+  `VmHWM = 548,452 KiB`. Sound logs `AudioTrack ... Error code -3` and is
+  silent (app catches it). Screenshots capture the GL and HUD layers separately
+  because the kit does not composite layers. Full report:
+  [FOOTBALL-3D-TEST.md](FOOTBALL-3D-TEST.md), evidence in
+  `docs/evidence/football-3d/`.
+- Non-passing comparisons recorded in that report: Play Store **3D Soccer /
+  Football 3D** (`ti.soccer` 1.730, ARM-only SDL2 + Ads WebView) and
+  **STRIKER '98** (Capacitor WebView).
+
 ## Recorded evidence
 
 - `docs/evidence/kit-0.5.0/` — Smooth v1.5.0 Unicode text, AlertDialog/Spinner
@@ -108,6 +124,8 @@ RAM has no hard-enforced minimum, but:
 - ART's default per-guest heap limit is `-Xmx512m`.
 - Measured eSpeak NG TTS live guest: `VmHWM = 277,740 KiB` (**~271 MiB**);
   launcher + daemon add ~49 MiB, for roughly **~320 MiB** host RSS at peak.
+- Measured Aveon Eleven 3D football live guest: `VmHWM = 548,452 KiB`
+  (**~536 MiB**), 31 threads (software OpenGL + Compose HUD).
 - Historical sustained live NewPipe guest RSS is ~371–379 MiB.
 - Recommendation: **2 GiB RAM minimum** for one headless guest, **4 GiB
   comfortable**; larger games with native assets may need more.
