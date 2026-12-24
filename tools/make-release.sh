@@ -64,7 +64,8 @@ cp "$ROOT/tools/art/unpack-apex.py" "$ROOT/tools/art/sysroot-relink.py" "$SETUP/
 
 cp "$ROOT"/LICENSE "$STAGE/LICENSE"
 for d in PROJECT-JOURNEY IDEA-AND-PROCESS AI-REPRODUCE-GUIDE TINYHERO-END-TO-END \
-         VS-FAST-TEST-KIT LANDSCAPE-AGENT-TOOLING LIMITATIONS RELEASE-0.5.2 RELEASE-0.5.1 RELEASE-0.5.0; do
+         VS-FAST-TEST-KIT LANDSCAPE-AGENT-TOOLING LIMITATIONS TESTING \
+         RELEASE-0.5.2 RELEASE-0.5.1 RELEASE-0.5.0; do
     cp "$ROOT/docs/$d.md" "$STAGE/docs/"
 done
 cp "$ROOT"/docs/evidence/tinyhero/* "$STAGE/docs/evidence/tinyhero/"
@@ -111,8 +112,16 @@ pinned Android 17 x86_64 runtime once (cached), test fixtures and docs.
 ```bash
 tar xf pengudroid-fasttest-__VERSION__.tar.xz
 cd pengudroid-fasttest-__VERSION__
-./scripts/pengux-setup.sh     # non-root user + ~2.3 GB runtime + WebView fix, auto
+./scripts/pengux-setup.sh     # non-root user + ~1.0 GB download / ~2.5 GiB unpacked runtime + WebView fix, auto
 ```
+
+Footprint (measured for 0.5.2): kit tarball **4.5 MB** download / **10 MB**
+unpacked; runtime archive **~975 MiB (1.02 GB)** download / **~2.52 GiB**
+unpacked (~3.47 GiB cache with archive kept); provisioning checks for **12 GiB
+free** (budget ~5 GiB steady state). RAM: ART default `-Xmx512m`, measured
+eSpeak NG single-guest peak ~271 MiB plus launcher/daemon ≈ ~320 MiB RSS;
+**2 GiB RAM minimum** recommended, **4 GiB comfortable**. See
+`docs/TESTING.md` for the test matrix, live probes and evidence.
 
 ## Test any APK in one shot
 
@@ -158,6 +167,8 @@ temperature), animated at rest, readings sourced live from the profile file.
 - MCP 9/9, 13 tools · guest-server API 11/11 ×3
 - Native game TuxRider ~47 FPS headless; Mindustry menu rendered -> video
   (`docs/evidence/game/mindustry-menu.mp4`)
+- Tests: 444 automated tests (262 CLI/agent/daemon/proto + 182 shim); F-Droid
+  eSpeak NG 1.52.0 verified (133 voices, `speak`, paced playback)
 
 Limits, plainly: WebView *chat* surfaces stall headless (software-GL
 Chromium init; the agent loop and app APIs keep working); Java-framework

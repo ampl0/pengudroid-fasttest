@@ -63,6 +63,16 @@ Interactive agent validation uses `tools/pengux-live-run.sh` plus
 `PENGUDROID_AGENT_CMD`/`PENGUDROID_AGENT_OUT` (see `docs/agent-skill.md`) and
 `tools/pengux-mcp-smoke.py` for the MCP stdio end-to-end check (9/9, 13 tools).
 
+## Tested TTS engines
+
+| Engine | Source / APK | Discovery / connection | Synthesis | Evidence |
+| --- | --- | --- | --- | --- |
+| Sila TTS (`app.sila.tts`) | internal build, x86_64 mini model | system-manager and direct package bind; 3 voices; default engine set | `speak` 0, AudioTrack 24000 Hz mono, paced null sink | `docs/evidence/tts-audio/{system,direct}-probe.txt` |
+| eSpeak NG 1.52.0 (`com.reecedunn.espeak`) | F-Droid `com.reecedunn.espeak_22.apk` (10 MB; voices extracted to ~19 MB app data) | system-manager and direct package bind; **133 voices**; default engine set | `speak` 0, AudioTrack 22050 Hz mono, paced null sink; `DownloadVoiceData` extracted bundled voices | `docs/evidence/tts-audio/espeak-ng-*.txt` |
+
+The eSpeak NG run also caught the Bionic `_ctype_` pointer-ABI bug fixed in
+0.5.2; see `docs/RELEASE-0.5.2.md`.
+
 ## Recorded evidence
 
 - `docs/evidence/kit-0.5.0/` — Smooth v1.5.0 Unicode text, AlertDialog/Spinner

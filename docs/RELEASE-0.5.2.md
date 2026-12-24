@@ -55,6 +55,19 @@ includes `lib/x86_64/libttsespeak.so`).
   remain the prior evidence; the `_ctype_` change only changes the symbol's
   pointer indirection.
 
+## Documentation and footprint
+
+- Test matrix, live probes, F-Droid engine results and evidence index:
+  `docs/TESTING.md` (also added to the package docs list in `make-release.sh`).
+- Footprint measured for this tree: kit tarball **4,547,912 bytes (4.34 MiB)**
+  download / **10,414,035 bytes (9.93 MiB)** unpacked; runtime GSI archive
+  **1,022,217,967 bytes (975 MiB / 1.02 GB)** download; prepared runtime
+  **2,703,148,700 bytes (2.52 GiB)** on disk (~3.47 GiB cache with archive);
+  ~341 MiB per-launch temp copies; provisioning checks **12 GiB free**.
+- RAM: ART `-Xmx512m` per guest; measured eSpeak NG live guest peak
+  **277,740 KiB (~271 MiB)** `VmHWM` (+ launcher/daemon ≈ ~49 MiB), so
+  **2 GiB RAM minimum** recommended and **4 GiB comfortable**.
+
 ## Tests
 
 - `pengudroid-shim --lib`: **182 passed, 0 failed**, including the updated
