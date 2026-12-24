@@ -206,7 +206,7 @@ fn tool_defs() -> Value {
         },
         {
             "name": "text",
-            "description": "Type printable ASCII text into the focused field (US layout key events).",
+            "description": "Type Unicode text into the focused field via InputConnection (ASCII key-event fallback if no editor connection).",
             "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
         },
         {

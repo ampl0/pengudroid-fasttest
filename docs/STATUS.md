@@ -1,5 +1,27 @@
 # Project status and handoff
 
+## FastTest 0.5.0 kit checkpoint (2026-12-24)
+
+Release `v0.5.0` ships two apphost fixes with live headless evidence on Smooth
+v1.5.0 (x86_64, Android 17 runtime): Unicode text commits through the focused
+editor's `InputConnection` on the main Looper thread (JNI UTF-16 `NewString`;
+Persian, Persian digits, en dash, Arabic comma, mixed ASCII all read back from
+`probe verbose`), and elevated windows (AlertDialog, Spinner popup) are sized to
+the real 720×1280 surface by clearing `LayoutParams.surfaceInsets` before
+traversal — no 848×1408 buffer, no 64 px shift/clip. `commit_text` now walks
+`WindowManagerGlobal.mRoots` (not `mViews`) to find the window. The MCP smoke
+test is APK-agnostic and passed 9/9 on both TinyHero and Smooth
+(`serverInfo pengux 0.5.0`, 13 tools). CI test selection passed locally: 438
+tests, 0 failed.
+
+Evidence: `docs/evidence/kit-0.5.0/` (dialog and Unicode+spinner screenshots,
+popup frame, raw log excerpt, MCP smoke output) and
+[RELEASE-0.5.0.md](RELEASE-0.5.0.md). Still open and documented in
+[LIMITATIONS.md](LIMITATIONS.md): WebView/Chromium, Java `SensorManager`,
+AudioTrack/AudioRecord/mic, MediaExtractor, Codec2 software encoding, NNAPI,
+DocumentsUI, guest IME, single-window input dispatch, and single-layer popup
+frame capture.
+
 ## Current source — independent DexVM audit (2026-11-16)
 
 Upstream `0be8e05` is merged with the local Vulkan/input fixes. The new Pengu

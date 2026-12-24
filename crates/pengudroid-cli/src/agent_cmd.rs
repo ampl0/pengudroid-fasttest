@@ -41,6 +41,10 @@ pub enum Op {
     TouchUp { x: f32, y: f32 },
     /// Linux evdev keycode, not Android keycode.
     Key { code: u32, pressed: bool },
+    /// Commit Unicode text through the focused editor's `InputConnection`
+    /// (falls back to US-layout key events for ASCII-only text when the
+    /// focused view has no InputConnection).
+    Text { id: Option<String>, text: String },
     /// Resolve a visible widget by text and tap its centre.
     ClickText { id: Option<String>, needle: String },
     /// Dump the current view tree to stdout.
@@ -147,6 +151,28 @@ pub fn char_to_key(c: char) -> Option<(u32, bool)> {
 
 const KEY_LEFTSHIFT: u32 = 42;
 
+/// Expand printable ASCII text into timed physical key operations (US layout).
+/// Returns `None` if any character has no US-layout mapping.
+pub fn ascii_text_ops(text: &str) -> Option<Vec<Op>> {
+    let mut ops = Vec::new();
+    for ch in text.chars() {
+        let (code, shift) = char_to_key(ch)?;
+        if shift {
+            ops.push(Op::Key { code: KEY_LEFTSHIFT, pressed: true });
+            ops.push(Op::Wait { ms: 8 });
+        }
+        ops.push(Op::Key { code, pressed: true });
+        ops.push(Op::Wait { ms: 12 });
+        ops.push(Op::Key { code, pressed: false });
+        if shift {
+            ops.push(Op::Wait { ms: 8 });
+            ops.push(Op::Key { code: KEY_LEFTSHIFT, pressed: false });
+        }
+        ops.push(Op::Wait { ms: 18 });
+    }
+    Some(ops)
+}
+
 /// Expand a line into timed operations. `id` is optional; callers can pass a
 /// correlation id by prefixing the line with `id|command`.
 pub fn parse_line(line: &str) -> Result<Command, ParseError> {
@@ -242,7 +268,11 @@ pub fn parse_line(line: &str) -> Result<Command, ParseError> {
             }
         }
         "text" => {
-            // Preserve the text after the verb (spaces matter).
+            // Preserve the text after the verb (spaces matter). The pump first
+            // commits through the focused editor's InputConnection, which
+            // handles arbitrary Unicode (Persian, emoji) and bypasses IME
+            // remapping; ASCII text falls back to physical key events if the
+            // view has no InputConnection.
             let text = body
                 .strip_prefix("text")
                 .map(str::trim_start)
@@ -250,25 +280,7 @@ pub fn parse_line(line: &str) -> Result<Command, ParseError> {
             if text.is_empty() {
                 return err("text needs at least one character");
             }
-            let mut ops = Vec::new();
-            for ch in text.chars() {
-                let Some((code, shift)) = char_to_key(ch) else {
-                    return err(format!("unsupported character in text: {ch:?}"));
-                };
-                if shift {
-                    ops.push(Op::Key { code: KEY_LEFTSHIFT, pressed: true });
-                    ops.push(Op::Wait { ms: 8 });
-                }
-                ops.push(Op::Key { code, pressed: true });
-                ops.push(Op::Wait { ms: 12 });
-                ops.push(Op::Key { code, pressed: false });
-                if shift {
-                    ops.push(Op::Wait { ms: 8 });
-                    ops.push(Op::Key { code: KEY_LEFTSHIFT, pressed: false });
-                }
-                ops.push(Op::Wait { ms: 18 });
-            }
-            ops
+            vec![Op::Text { id: id.clone(), text: text.to_string() }]
         }
         "click_text" => {
             let needle = body
@@ -301,7 +313,7 @@ pub fn parse_line(line: &str) -> Result<Command, ParseError> {
     // gets a terminal Done op.
     let self_acking = matches!(
         ops.last(),
-        Some(Op::ClickText { .. } | Op::Probe { .. } | Op::Done { .. })
+        Some(Op::ClickText { .. } | Op::Text { .. } | Op::Probe { .. } | Op::Done { .. })
     );
     if !self_acking && id.is_some() {
         ops.push(Op::Done { id: id.clone(), label: verb.to_string() });
@@ -347,10 +359,20 @@ mod tests {
     }
 
     #[test]
-    fn text_uses_shift_for_uppercase_and_symbols() {
-        let cmd = parse_line("text Hi!").unwrap();
-        let keys: Vec<_> = cmd
-            .ops
+    fn text_keeps_unicode_and_spaces_for_input_connection() {
+        let cmd = parse_line("t7|text سلام دنیا 123").unwrap();
+        assert_eq!(
+            cmd.ops,
+            vec![Op::Text { id: Some("t7".into()), text: "سلام دنیا 123".into() }]
+        );
+        let cmd = parse_line("text hello world").unwrap();
+        assert_eq!(cmd.ops, vec![Op::Text { id: None, text: "hello world".into() }]);
+    }
+
+    #[test]
+    fn ascii_fallback_uses_shift_for_uppercase_and_symbols() {
+        let ops = ascii_text_ops("Hi!").unwrap();
+        let keys: Vec<_> = ops
             .iter()
             .filter_map(|op| match op {
                 Op::Key { code, pressed: true } => Some(*code),
@@ -360,6 +382,7 @@ mod tests {
         // US-physical key table (the guest's KeyCharacterMap without a desktop
         // keymap): Shift + 'H' = key 37, 'i' = 38, Shift + '1' = 2.
         assert_eq!(keys, vec![42, 37, 38, 42, 2]);
+        assert!(ascii_text_ops("سلام").is_none());
     }
 
     #[test]

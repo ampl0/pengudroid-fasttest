@@ -1,0 +1,27 @@
+3754: [blast] update 720x1280 fmt=0xffffffff
+5118: apphost: click-text "New custom preset" walk android.widget.TextView Some((242, 213, 531, 256)) clickable=false
+5119: apphost: click-text "New custom preset" walk android.widget.LinearLayout Some((68, 191, 652, 278)) clickable=true
+5120: apphost: click-text "New custom preset" via clickable android.widget.LinearLayout screen-rect (68, 191, 652, 278)
+5126: apphost: click-text "New custom preset" at 360,234.5 (rect 68,191-652,278)
+5175: [blast] update 720x1280 fmt=0xfffffffd
+5509: [blast] update 720x1280 fmt=0xfffffffd
+7002: agent: text committed 23 char(s) via InputConnection
+7013: [blast] update 720x1280 fmt=0xfffffffd
+7665: views:                   text: سلام دنیا ۱۲۳ Cool 480p
+7852: apphost: window root 2 (type 1002) was added without a surface; attaching one
+7887: [blast] update 720x1280 fmt=0xfffffffd
+8150: views:                   text: سلام دنیا ۱۲۳ Cool 480p
+8216: views:         text: 720p (1280px)
+8233: [blast] update 720x1280 fmt=0xfffffffd
+8905: views:                   text: سلام دنیا ۱۲۳ Cool 480p
+9054: views:         text: 720p (1280px)
+9106: [blast] update 720x1280 fmt=0xfffffffd
+9118: [blast] update 720x1280 fmt=0xfffffffd
+9126: input: root 2 skipped flags=0x41840218 removed=false stopped=false visible=true surface_valid=true pointer=false
+9139: [blast] update 720x1280 fmt=0xfffffffd
+9414: views:                   text: سلام دنیا ۱۲۳ Cool 480p
+9419: views:                     text: 720p (1280px)
+9735: views:                   text: سلام دنیا ۱۲۳ Cool 480p
+9740: views:                     text: 720p (1280px)
+10083: views:                   text: سلام دنیا ۱۲۳ Cool 480p
+10088: views:                     text: 720p (1280px)

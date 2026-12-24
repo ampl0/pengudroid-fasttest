@@ -125,8 +125,17 @@ def main():
         r = m.call("apk_triage", {"path": args.apk})
         assert not r["isError"], r
         t = json.loads(m.text(r))
-        assert t["package"] == "app.tinyhero", t
-        assert t["hints"]["webview"] is True and t["dex"]["classes"] > 1000
+        # App-agnostic: the report must agree with the CLI's own triage for
+        # whatever APK was supplied, and must carry real static facts.
+        cli = subprocess.run([PENGUX, "triage", args.apk, "--json"],
+                             capture_output=True, text=True, check=True)
+        expected = json.loads(cli.stdout)
+        assert t["package"] == expected["package"], (t["package"], expected["package"])
+        assert isinstance(t["package"], str) and "." in t["package"], t["package"]
+        assert t["version_name"] == expected["version_name"], t
+        assert t["dex"]["classes"] == expected["dex"]["classes"] and t["dex"]["classes"] > 0, t["dex"]
+        assert isinstance(t["hints"].get("webview"), bool), t["hints"]
+        assert t["elapsed_ms"] >= 0, t["elapsed_ms"]
         return f"package={t['package']} version={t['version_name']} classes={t['dex']['classes']} elapsed_ms={t['elapsed_ms']}"
 
     check("apk_triage", triage)
@@ -173,8 +182,12 @@ def main():
         r = m.call("ui_dump", {"verbose": False})
         assert not r["isError"], r
         text = m.text(r)
-        assert "views:" in text and "app.tinyhero" in text, text[:200]
-        return f"{len(text.splitlines())} view lines"
+        # App-agnostic: any live app has at least one window root with a
+        # ViewRootImpl mWidth; do not assume a particular package or activity.
+        lines = text.splitlines()
+        assert lines and lines[0].startswith("views:"), text[:200]
+        assert any("mWidth=" in ln and "mHeight=" in ln for ln in lines), text[:400]
+        return f"{len(lines)} view lines"
 
     check("ui_dump (live view tree)", ui_dump)
 

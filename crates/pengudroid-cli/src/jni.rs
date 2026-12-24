@@ -92,6 +92,7 @@ mod slot {
     pub const CALL_STATIC_VOID_METHOD_A: usize = 143;
     pub const CALL_STATIC_VOID_METHOD: usize = 141;
     pub const GET_STATIC_INT_FIELD: usize = 150;
+    pub const NEW_STRING: usize = 163;
     pub const NEW_STRING_UTF: usize = 167;
     pub const GET_STRING_UTF_CHARS: usize = 169;
     pub const RELEASE_STRING_UTF_CHARS: usize = 170;
@@ -314,12 +315,15 @@ impl JniEnv {
         unsafe { f(self.0, class, field) }
     }
 
-    /// `NewStringUTF(bytes)`.
+    /// `NewString(utf16)`.
+    ///
+    /// Uses UTF-16 rather than `NewStringUTF` so the full Unicode range (Persian,
+    /// emoji, embedded NULs) round-trips without modified-UTF-8 edge cases.
     pub fn new_string(&self, s: &str) -> JObject {
-        let c = std::ffi::CString::new(s).unwrap_or_default();
-        let f: unsafe extern "C" fn(*mut c_void, *const i8) -> JObject =
-            unsafe { self.func(slot::NEW_STRING_UTF) };
-        unsafe { f(self.0, c.as_ptr()) }
+        let units: Vec<u16> = s.encode_utf16().collect();
+        let f: unsafe extern "C" fn(*mut c_void, *const u16, i32) -> JObject =
+            unsafe { self.func(slot::NEW_STRING) };
+        unsafe { f(self.0, units.as_ptr(), units.len() as i32) }
     }
 
     /// `GetMethodID(clazz, name, sig)`.
@@ -806,6 +810,7 @@ mod tests {
         assert_eq!(slot::CALL_STATIC_VOID_METHOD_A, 143);
         assert_eq!(slot::SET_STATIC_OBJECT_FIELD, 154);
         assert_eq!(slot::GET_STATIC_BOOLEAN_FIELD, 146);
+        assert_eq!(slot::NEW_STRING, 163);
         assert_eq!(slot::NEW_STRING_UTF, 167);
         assert_eq!(slot::EXCEPTION_CHECK, 228);
     }

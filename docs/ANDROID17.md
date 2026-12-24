@@ -1,5 +1,23 @@
 # Android 17 / API 37 x86_64
 
+## FastTest 0.5.0 agent-host checkpoint (2026-12-24)
+
+- **Unicode text input:** `agent_cmd::Op::Text` is queued onto the main Looper
+  thread (`schedule_main_task`/`drain_main_tasks`) and calls
+  `InputConnection.commitText` on the focused editor; JNI strings use UTF-16
+  `NewString` (slot 163). Live-verified on Smooth v1.5.0 with Persian text,
+  Persian digits, punctuation and mixed ASCII, including a second commit into a
+  different field. ASCII-only text still falls back to US-layout key events
+  when no `InputConnection` exists.
+- **Window geometry:** `clear_surface_insets` runs before each window's
+  traversal, zeroing `LayoutParams.surfaceInsets` and forcing renderer setup +
+  relayout. Dialogs and popups now request 720×1280 BLAST buffers (previously
+  848×1408 from the 64 px elevation inset) and render unshifted/unclipped.
+- **Still open:** WebView (Chromium) software-GL init, Java-framework
+  `SensorManager`, AudioTrack/AudioRecord/mic, MediaExtractor, Codec2 software
+  encoding, NNAPI, DocumentsUI, guest IME, and true multi-window compositing.
+  See [RELEASE-0.5.0.md](RELEASE-0.5.0.md) and [LIMITATIONS.md](LIMITATIONS.md).
+
 ## Runtime contract
 
 **Android 17 / API 37 on x86_64 is the only runtime target.** There is no

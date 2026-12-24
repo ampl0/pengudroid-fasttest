@@ -1,5 +1,32 @@
 # Compatibility boundaries
 
+## FastTest agent kit 0.5.0 — verified scope and open gaps
+
+Verified live (headless, Android 17 / API 37 x86_64, Smooth v1.5.0) and in the
+unit/integration suites: Unicode `text` through the focused editor's
+`InputConnection` on the main thread (Persian, Persian digits, punctuation,
+mixed ASCII; second commit into another field), elevated-window geometry
+(AlertDialog and Spinner popup BLAST buffers at 720×1280, dialog bounds
+`[32,32]–[688,1248]`, no 64 px shift/clip), Spinner popup open/select via
+`click_text`, app-agnostic MCP stdio smoke 9/9. Details and screenshots:
+[RELEASE-0.5.0.md](RELEASE-0.5.0.md), `docs/evidence/kit-0.5.0/`.
+
+Still **not** backed, and therefore not claimed:
+
+- **WebView (Chromium)** cannot initialize its software-GL renderer headless;
+  WebView screens stay blank and may stall the app's render thread.
+- **Java-framework `SensorManager`** is not wired; only the native NDK
+  `ASensorManager_*` virtual sensors work.
+- **Audio/media:** `AudioTrack` playback, `AudioRecord`/microphone capture,
+  `MediaExtractor`, Codec2 software encoding and NNAPI are not backed by real
+  hardware or a complete media stack; apps relying on them are unverified.
+  There is no camera and no real GPU.
+- **DocumentsUI / system file picker** and a **guest IME** are not emulated;
+  synthetic input targets one window at a time.
+- **Popup frame capture is single-layer:** the dump shows the popup surface on
+  black rather than composited over the app window. The view tree is the ground
+  truth for bounds and window order.
+
 ## Independent execution and optional ART are different profiles
 
 The Pengu backend can execute DEX and host JNI without ART or Android framework

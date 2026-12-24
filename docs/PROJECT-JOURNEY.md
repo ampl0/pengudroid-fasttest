@@ -320,3 +320,39 @@ game's sensor input mid-run.
    sizeof(ASensorEvent)`, so we write headers and the `un` union at the fixed
    offsets and honor that stride — never assuming 104 bytes.
 
+## 10. Agent-host fixes (v0.5.0)
+
+Two live failures surfaced while exercising real apps through the kit:
+
+1. **Text was ASCII-only, and `InputConnection` commits ran on the pump
+   thread.** `pengux cmd text` parsed each character into US-layout key events,
+   so Persian/emoji were rejected and a guest IME could remap letters. The new
+   `Op::Text` path finds the focused editor through
+   `WindowManagerGlobal.mRoots` (not `mViews`, which holds decor Views and
+   produced `no focusable window root`), builds its `InputConnection`, and
+   calls `commitText` on the main Looper thread (`schedule_main_task` drained
+   between `loopOnce` calls; the activity waker also wakes when tasks are
+   pending). Strings use JNI UTF-16 `NewString`. Live on Smooth: `text "سلام
+   دنیا ۱۲۳ Cool 480p"` → `text committed 23 char(s)`, probe reads the exact
+   string; `text "720p – 480p، 24fps"` into the next field works too, with no
+   `CalledFromWrongThreadException`.
+
+2. **Elevated windows drew at 848×1408 inside a 720×1280 surface.** Android
+   turns decor elevation into `LayoutParams.surfaceInsets` (64 px here); the
+   framework sized the BLAST buffer and renderer root to frame + insets and
+   translated content by the inset, while the host surface is fixed at
+   720×1280 — dialogs/popups were shifted and clipped. `clear_surface_insets`
+   now zeroes `surfaceInsets`, sets `hasManualSurfaceInsets`, clears
+   `preservePreviousSurfaceInsets`, and sets `mNeedsRendererSetup` /
+   `mForceNextWindowRelayout` before traversal. Live on Smooth's AlertDialog
+   and Spinner popup: `[blast] update 720x1280`, dialog bounds
+   `[32,32] 656x1216`, buttons visible; selecting a Spinner entry via
+   `click_text` updates the closed dialog. Screenshots and logs:
+   `docs/evidence/kit-0.5.0/`.
+
+3. **The MCP smoke is no longer TinyHero-specific.** `apk_triage` is compared
+   against the CLI JSON and `ui_dump` accepts any live window root; 9/9 on both
+   apps. Remaining limits (WebView, media hardware/software encoders, NNAPI,
+   Java sensors, DocumentsUI, guest IME, popup compositing) stay listed in
+   [LIMITATIONS.md](LIMITATIONS.md).
+

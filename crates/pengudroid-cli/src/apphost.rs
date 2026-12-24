@@ -3971,6 +3971,7 @@ pub fn loop_forever(env: &JniEnv) {
     let mut scratch = vec![0u8; ACTIVITY_REQUEST_SCRATCH];
     loop {
         drain_activity_requests(env, &mut scratch);
+        drain_main_tasks(env);
         webview::probe_tick(env);
         attach_new_windows(env);
         match env.call_static_boolean(
@@ -3994,6 +3995,34 @@ pub fn loop_forever(env: &JniEnv) {
         env.set_boolean_field(main, field, false);
     }
     eprintln!("apphost: main Looper returned");
+}
+
+/// Work that must run on the thread owning the main Looper (JNI attached).
+type MainTask = Box<dyn FnOnce(&JniEnv) + Send>;
+
+fn main_tasks() -> &'static std::sync::Mutex<std::collections::VecDeque<MainTask>> {
+    static TASKS: std::sync::OnceLock<std::sync::Mutex<std::collections::VecDeque<MainTask>>> =
+        std::sync::OnceLock::new();
+    TASKS.get_or_init(|| std::sync::Mutex::new(std::collections::VecDeque::new()))
+}
+
+fn main_tasks_pending() -> bool {
+    !main_tasks().lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+}
+
+fn schedule_main_task(task: MainTask) {
+    main_tasks().lock().unwrap_or_else(|e| e.into_inner()).push_back(task);
+}
+
+/// Run queued main-thread work between `Looper.loopOnce` iterations.
+fn drain_main_tasks(env: &JniEnv) {
+    loop {
+        let task = main_tasks().lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+        match task {
+            Some(task) => task(env),
+            None => break,
+        }
+    }
 }
 
 /// Wake MessageQueue.next even when an activity request originates on a worker
@@ -4028,7 +4057,7 @@ impl ActivityHostWaker {
                 let send = env.method_id(class, "sendEmptyMessage", "(I)Z")?;
                 ready.send(()).ok()?;
                 while !stopping.load(std::sync::atomic::Ordering::Acquire) {
-                    if unsafe { pending() } && env.call_boolean(handler, send, &[JValue { i: 0 }]) != Some(true) {
+                    if (unsafe { pending() } || main_tasks_pending()) && env.call_boolean(handler, send, &[JValue { i: 0 }]) != Some(true) {
                         eprintln!("apphost: main Handler rejected activity wakeup");
                         return None;
                     }
@@ -5723,6 +5752,46 @@ fn spawn_input_pump(env: &JniEnv) {
                                 println!("agent: no key injection hook");
                             }
                         }
+                        crate::agent_cmd::Op::Text { id, text } => {
+                            // Touching an EditText's Editable must happen on the
+                            // view hierarchy's thread; the pump is a worker, so
+                            // hand the commit to the main Looper driver.
+                            let (tx, rx) = std::sync::mpsc::channel();
+                            let text_for_main = text.clone();
+                            schedule_main_task(Box::new(move |env| {
+                                let _ = tx.send(commit_text(env, &text_for_main));
+                            }));
+                            let committed = rx
+                                .recv_timeout(std::time::Duration::from_secs(5))
+                                .unwrap_or_else(|_| Err("timed out waiting for the main thread to commit text".to_string()));
+                            match committed {
+                                Ok(n) => {
+                                    println!("agent: text committed {n} char(s) via InputConnection");
+                                    agent_ack(&id, "ok", &format!("text committed {n} char(s)"));
+                                }
+                                Err(e) => {
+                                    // Hardware-key fallback for views that expose no
+                                    // InputConnection: only printable US ASCII.
+                                    match (crate::agent_cmd::ascii_text_ops(&text), key_inject) {
+                                        (Some(ops), Some(inject_key)) => {
+                                            let mut n = 0usize;
+                                            for op in ops {
+                                                if let crate::agent_cmd::Op::Key { code, pressed } = op {
+                                                    inject_key(code, i32::from(pressed));
+                                                    if pressed { n += 1; }
+                                                }
+                                            }
+                                            println!("agent: text commit failed ({e}); injected {n} ASCII keys");
+                                            agent_ack(&id, "ok", &format!("text keys fallback ({n} chars): {e}"));
+                                        }
+                                        _ => {
+                                            println!("agent: text commit failed: {e}");
+                                            agent_ack(&id, "error", &format!("text commit failed: {e}"));
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         crate::agent_cmd::Op::ClickText { id, needle } => {
                             let matched = if let Some(_frame) = env.local_frame(64) {
                                 click_text(&env, &needle, &inject)
@@ -6209,6 +6278,77 @@ fn focused_text_editor(env: &JniEnv, root: JObject, root_class: JClass) -> bool 
         env.call_boolean(focus, is_editor, &[])
     })()
     .unwrap_or(false)
+}
+
+/// Commit Unicode text to the focused editor through its real
+/// `InputConnection`. This is what the platform IME does: it bypasses physical
+/// key mapping (so Persian/Arabic/emoji work and guest IMEs cannot remap the
+/// letters) and updates the `Editable` as one transaction.
+fn commit_text(env: &JniEnv, text: &str) -> Result<usize, String> {
+    let wmg_class = env.find_class("android/view/WindowManagerGlobal")
+        .ok_or("WindowManagerGlobal unavailable")?;
+    let root_class = env.find_class("android/view/ViewRootImpl")
+        .ok_or("ViewRootImpl unavailable")?;
+    let list_class = env.find_class("java/util/ArrayList")
+        .ok_or("ArrayList unavailable")?;
+    let get_instance = env.static_method_id(wmg_class, "getInstance", "()Landroid/view/WindowManagerGlobal;")
+        .ok_or("WindowManagerGlobal.getInstance missing")?;
+    // `mRoots` holds ViewRootImpl; `mViews` only holds the decor Views and has
+    // no mWindowAttributes/mSurface, so walking it finds no window at all.
+    let roots_field = env.field_id(wmg_class, "mRoots", "Ljava/util/ArrayList;")
+        .ok_or("WindowManagerGlobal.mRoots missing")?;
+    let size_m = env.method_id(list_class, "size", "()I").ok_or("ArrayList.size missing")?;
+    let get_m = env.method_id(list_class, "get", "(I)Ljava/lang/Object;").ok_or("ArrayList.get missing")?;
+    let wmg = env.call_static_object(wmg_class, get_instance, &[])
+        .ok_or("WindowManagerGlobal.getInstance threw")?;
+    let roots = env.object_field(wmg, roots_field);
+    if roots.is_null() {
+        return Err("no window roots".into());
+    }
+    let root = keyboard_root(env, roots, root_class, size_m, get_m)
+        .ok_or("no focusable window root")?;
+    let view_field = env.field_id(root_class, "mView", "Landroid/view/View;")
+        .ok_or("ViewRootImpl.mView missing")?;
+    let view = env.object_field(root, view_field);
+    if view.is_null() {
+        return Err("window root has no view".into());
+    }
+    let view_class = env.find_class("android/view/View").ok_or("View class unavailable")?;
+    let find_focus = env.method_id(view_class, "findFocus", "()Landroid/view/View;")
+        .ok_or("View.findFocus missing")?;
+    let focus = env.call_object(view, find_focus, &[]).ok_or("findFocus threw")?;
+    if focus.is_null() {
+        return Err("no focused view (tap the text field first)".into());
+    }
+    let editor_info_class = env.find_class("android/view/inputmethod/EditorInfo")
+        .ok_or("EditorInfo unavailable")?;
+    let editor_info_ctor = env.method_id(editor_info_class, "<init>", "()V")
+        .ok_or("EditorInfo constructor missing")?;
+    let editor_info = env.new_object(editor_info_class, editor_info_ctor, &[])
+        .ok_or("cannot allocate EditorInfo")?;
+    let create_ic = env.method_id(
+        view_class,
+        "onCreateInputConnection",
+        "(Landroid/view/inputmethod/EditorInfo;)Landroid/view/inputmethod/InputConnection;",
+    ).ok_or("View.onCreateInputConnection missing")?;
+    let ic = env.call_object(focus, create_ic, &[JValue { l: editor_info }])
+        .ok_or("onCreateInputConnection threw")?;
+    if ic.is_null() {
+        return Err("focused view exposes no InputConnection (not an editable field)".into());
+    }
+    let ic_class = env.find_class("android/view/inputmethod/InputConnection")
+        .ok_or("InputConnection unavailable")?;
+    let commit = env.method_id(ic_class, "commitText", "(Ljava/lang/CharSequence;I)Z")
+        .ok_or("InputConnection.commitText missing")?;
+    let jstr = env.new_string(text);
+    if jstr.is_null() {
+        return Err("cannot allocate Java String".into());
+    }
+    match env.call_boolean(ic, commit, &[JValue { l: jstr }, JValue { i: 1 }]) {
+        Some(true) => Ok(text.chars().count()),
+        Some(false) => Err("InputConnection.commitText returned false".into()),
+        None => Err("InputConnection.commitText threw".into()),
+    }
 }
 
 /// `PENGUDROID_TRACE_INPUT`: which window and view a key went to, and the
@@ -7451,6 +7591,44 @@ fn attach_new_windows(env: &JniEnv) {
     })();
 }
 
+/// Zero `WindowManager.LayoutParams.surfaceInsets` before a window's first
+/// traversal.
+///
+/// Android derives surface insets from the decor's elevation (`setElevation` ->
+/// `attrs.setSurfaceInsets(mDecor, true, false)`, `ceil(z * 2)` px per side).
+/// The framework then sizes the BLAST buffer and ThreadedRenderer root node to
+/// `frame + insets` (848x1408 for a 720x1280 window with 64 px insets) and
+/// translates content by the inset. The host surface stays 720x1280
+/// (`ANativeWindow_getWidth/Height` returns the env display size), so the FBO
+/// is clipped at 720x1280 and every dialog/popup/SurfaceView is shifted by the
+/// 64 px inset. Marking the insets manual and clearing them keeps the window's
+/// layout frame and its draw surface the same size.
+fn clear_surface_insets(env: &JniEnv, root_class: JClass, root: JObject) {
+    let _ = (|| -> Option<()> {
+        let _frame = env.local_frame(16)?;
+        let params = env.object_field(root, env.field_id(root_class, "mWindowAttributes", "Landroid/view/WindowManager$LayoutParams;")?);
+        if params.is_null() { return None; }
+        let insets = env.object_field(params, env.field_id(env.find_class("android/view/WindowManager$LayoutParams")?, "surfaceInsets", "Landroid/graphics/Rect;")?);
+        if !insets.is_null() {
+            let set = env.method_id(env.find_class("android/graphics/Rect")?, "set", "(IIII)V")?;
+            env.call_void(insets, set, &[JValue{i:0}, JValue{i:0}, JValue{i:0}, JValue{i:0}]);
+        }
+        if let Some(f) = env.field_id(env.find_class("android/view/WindowManager$LayoutParams")?, "hasManualSurfaceInsets", "Z") {
+            env.set_boolean_field(params, f, true);
+        }
+        if let Some(f) = env.field_id(env.find_class("android/view/WindowManager$LayoutParams")?, "preservePreviousSurfaceInsets", "Z") {
+            env.set_boolean_field(params, f, false);
+        }
+        if let Some(f) = env.field_id(root_class, "mNeedsRendererSetup", "Z") {
+            env.set_boolean_field(root, f, true);
+        }
+        if let Some(f) = env.field_id(root_class, "mForceNextWindowRelayout", "Z") {
+            env.set_boolean_field(root, f, true);
+        }
+        Some(())
+    })();
+}
+
 /// What the window manager does for a window that is added: make it visible,
 /// give it a valid surface and a frame, and schedule its first traversal.
 /// Activities get this on resume; dialogs and popups added later get it from
@@ -7459,6 +7637,7 @@ fn surface_window(env: &JniEnv, root_class: JClass, root: JObject, index: usize)
     let Some(schedule) = env.method_id(root_class, "scheduleTraversals", "()V") else {
         return;
     };
+    clear_surface_insets(env, root_class, root);
     // Never make another, stopped Activity visible while resuming this one.
     // `isViewVisible()` is false while `mAppVisible` is false, and
     // `performTraversals` then skips `performDraw` entirely. On a device the

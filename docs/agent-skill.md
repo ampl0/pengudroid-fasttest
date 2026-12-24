@@ -58,7 +58,7 @@ bin/pengux cmd probe verbose                 # verbose view tree
 bin/pengux cmd tap 360 670                   # raw pixel tap (down+up)
 bin/pengux cmd longpress 360 670 1200        # press-and-hold
 bin/pengux cmd swipe 100 1200 100 200 400    # swipes up
-bin/pengux cmd text "hello"                  # type printable ASCII into the focused field
+bin/pengux cmd text "hello سلام 123"         # Unicode text via the focused editor's InputConnection
 bin/pengux cmd key 28                        # keycode (28 Enter, 158 Back, 42 Shift, 15 Tab)
 bin/pengux cmd back                          # Android Back
 bin/pengux shot --frame-dir /tmp/px-run/frames --out screen.png   # newest guest frame as PNG
@@ -92,7 +92,7 @@ bin/pengux mcp --cmd-file /tmp/px-run/agent.cmd --out-file /tmp/px-run/agent.out
 | `swipe` | `x1`,`y1`,`x2`,`y2`,`ms?` | swipe |
 | `key` | `keycode`,`state?` | inject a Linux evdev keycode |
 | `back` | — | Android Back |
-| `text` | `text` | type printable ASCII (US layout) |
+| `text` | `text` | type Unicode via `InputConnection` (ASCII key fallback) |
 | `click_text` | `text` | find visible widget by label and tap its centre |
 | `ui_dump` | `verbose?` | trigger view-tree dump, return new `views:` lines |
 | `wait` | `ms` (≤60000) | bounded wait for rendering |

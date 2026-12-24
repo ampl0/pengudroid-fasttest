@@ -31,7 +31,7 @@ any unprivileged user.
 ## Install (one command)
 
 ```sh
-tar xf pengudroid-fasttest-0.4.0.tar.xz && cd pengudroid-fasttest-0.4.0
+tar xf pengudroid-fasttest-0.5.0.tar.xz && cd pengudroid-fasttest-0.5.0
 ./scripts/pengux-setup.sh                 # provision runtime (cached) + WebView fix, automatic
 ./scripts/pd-fastreport.sh /path/to/app.apk   # full test ladder in one shot
 ```
@@ -104,7 +104,16 @@ the shim/GL layers make this reproducible:
   (11 sensors, per-type metadata, event queues, caller-stride events), values
   sourced live from the device profile.
 
-**5. It is a real Linux process model, not a container or VM.** No booted
+**5. Unicode input and real window geometry.** `text` commits through the
+focused editor's `InputConnection` on the main thread, using JNI UTF-16
+`NewString` — live-verified with Persian, Persian digits, punctuation and mixed
+ASCII, so guest IMEs cannot remap letters; ASCII-only fallback still goes
+through physical keys. Surface insets from window elevation are cleared before
+traversal, so elevated windows size their buffer to the real 720×1280 surface
+instead of 848×1408 — verified with Smooth's AlertDialog and Spinner popup
+(no 64 px shift or clip).
+
+**6. It is a real Linux process model, not a container or VM.** No booted
 Android, no root, no Android kernel. Apps are ordinary processes sharing the
 host filesystem, network and (optionally) Wayland/PipeWire.
 
@@ -129,7 +138,7 @@ GL, Android 17 / API 37 x86_64**. Wall-clock from the kit's own tools
 | Agent ping during a wedged render thread | median **~11.7 ms** (control plane independent) |
 | MCP screenshot (PPM→PNG in-binary + image block) | ~instant, 720×1280 |
 | MCP `apk_triage` | **136–246 ms** |
-| MCP stdio end-to-end checks | **9/9**, serverInfo `pengux 0.4.0`, 13 tools |
+| MCP stdio end-to-end checks | **9/9**, serverInfo `pengux 0.5.0`, 13 tools |
 | Guest HTTP/SSE API probe (server + uploads + chat + security) | **11/11 ×3** |
 | `click_text` by label (coordinate-free) | "Start server" → LISTEN :4444; "Settings" → resumed |
 | Full `pd-fastreport.sh` ladder (TinyHero) | **~27–32 s** total |
@@ -161,7 +170,8 @@ python3 scripts/pengux-mcp-smoke.py /tmp/px-run app.apk   # MCP stdio e2e
 
 For agents: `pengux mcp` is a **stdio MCP server** (13 tools): `apk_triage`,
 `screenshot`, `tap`/`swipe`/`text`, `ui_dump`, `wait`, `device_set` /
-`device_state`, plus the live app command channel. Inject it into any MCP
+`device_state`, plus the live app command channel. `text` accepts Unicode
+(committed through the focused field's `InputConnection`). Inject it into any MCP
 client and your agent can triage, boot, inspect and click a real Android app
 headlessly.
 
@@ -197,7 +207,8 @@ install/drive/MCP workflow becomes ground truth instead of guessing.
 
 | Tag | Highlights | Assets |
 | --- | --- | --- |
-| `v0.4.0` (current) | Virtual sensors (11, live-mutable), sensor C-fixture, CI hardening | `pengudroid-fasttest-0.4.0.tar.xz` + `.sha256`, `evidence-bundle.zip` |
+| `v0.5.0` (current) | Unicode `text` via main-thread `InputConnection`, surface-insets fix for dialogs/popups/SurfaceView, cross-checked MCP smoke, self-contained packaging tools | `pengudroid-fasttest-0.5.0.tar.xz` + `.sha256`, `evidence-bundle.zip` |
+| `v0.4.0` | Virtual sensors (11, live-mutable), sensor C-fixture, CI hardening | `pengudroid-fasttest-0.4.0.tar.xz` + `.sha256`, `evidence-bundle.zip` |
 | `v0.3.0-fasttest` | First agent-native kit: `pengux`, MCP 13 tools, click_text fix, EGL fallback + Bionic stdio fixes, native games | `pengudroid-fasttest-0.3.0-fasttest.tar.xz` + `.sha256`, `evidence-bundle.zip` |
 
 Every release is built by CI from the tag (`build-and-package` workflow) and
@@ -236,15 +247,19 @@ in headless CI; everything else runs green.)
 
 ## Honest limits
 
-- **WebView chat surfaces** still stall the render thread headless
-  (software-GL Chromium init); the agent loop and the app's own APIs keep
-  working while that happens. Visual in-guest chat is not yet captured.
+- **WebView (Chromium)** still cannot initialize its software-GL renderer
+  headless; WebView-based screens stay blank and may stall the app's own render
+  thread. The agent loop and the app's own APIs keep working. Java-framework
+  `WebView` is not a supported surface in this kit.
 - **Java-framework `SensorManager`** (used by Java apps) is not wired; the
   native NDK `ASensorManager_*` path (what SDL/NDK games use) is fully
   implemented.
-- **Mic/camera/real-GPU** paths are not verifiable in a headless container.
+- **No real audio input/playback hardware, microphone, camera, NNAPI accelerator
+  or GPU.** `AudioTrack`/`AudioRecord`, `MediaExtractor` and Codec2 software
+  encoding are not backed by a real media stack (see `docs/LIMITATIONS.md`).
 - **Frame capture** shows the main GL surface; the live view-tree dump is the
-  ground truth for screens that render off it.
+  ground truth for screens that render off it. Synthetic taps are dispatched to
+  one window at a time and do not emulate a system IME or system-wide focus.
 
 ---
 
@@ -261,6 +276,7 @@ license.
 
 ## Documentation
 
+- [`docs/RELEASE-0.5.0.md`](docs/RELEASE-0.5.0.md) — 0.5.0 notes: Unicode `text`, window-geometry fix, evidence
 - [`docs/PROJECT-JOURNEY.md`](docs/PROJECT-JOURNEY.md) — the whole build, with measurements
 - [`docs/TINYHERO-END-TO-END.md`](docs/TINYHERO-END-TO-END.md) — one verified end-to-end run
 - [`docs/AI-REPRODUCE-GUIDE.md`](docs/AI-REPRODUCE-GUIDE.md) — reproduce it step by step

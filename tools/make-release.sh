@@ -11,7 +11,7 @@ set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd -- "$HERE/.." && pwd)
-VERSION="${PENGUDROID_RELEASE_VERSION:-0.4.0}"
+VERSION="${PENGUDROID_RELEASE_VERSION:-0.5.0}"
 OUT="${PENGUDROID_RELEASE_OUT:-$ROOT/dist}"
 BUILD=0
 while [[ $# -gt 0 ]]; do
@@ -44,7 +44,7 @@ done
 
 PKG="pengudroid-fasttest-$VERSION"
 STAGE=$(mktemp -d)/$PKG
-mkdir -p "$STAGE"/{bin,scripts,docs/evidence/tinyhero,docs/evidence/game,docs/web-shots,fixtures/sensors-app}
+mkdir -p "$STAGE"/{bin,scripts,docs/evidence/tinyhero,docs/evidence/game,docs/web-shots,fixtures/sensors-app,share/pengudroid/setup/tools/art}
 
 cp "$SRC"/pengux "$SRC/pengudroid" "$SRC/pengudroid-daemon" \
    "$SRC/libpengudroid_shim.so" "$SRC/libpengudroid_gleshim.so" "$STAGE/bin/"
@@ -55,12 +55,21 @@ for s in pengux-lib.sh pengux-live-run.sh pengux-bench.py pengux-mcp-smoke.py \
 done
 cp "$ROOT/tools/make-release.sh" "$STAGE/scripts/" 2>/dev/null || true
 
+# Runtime provisioning tools: Runtime::find_tool() looks beside bin/ for
+# ../share/pengudroid/setup/tools/..., so the tarball can provision a runtime
+# without a git checkout (prepare-android17.py needs its sibling tools/art).
+SETUP="$STAGE/share/pengudroid/setup/tools"
+cp "$ROOT/tools/prepare-android17.py" "$ROOT/tools/runtime-modules.py" "$SETUP/"
+cp "$ROOT/tools/art/unpack-apex.py" "$ROOT/tools/art/sysroot-relink.py" "$SETUP/art/"
+
 cp "$ROOT"/LICENSE "$STAGE/LICENSE"
 for d in PROJECT-JOURNEY IDEA-AND-PROCESS AI-REPRODUCE-GUIDE TINYHERO-END-TO-END \
-         VS-FAST-TEST-KIT LANDSCAPE-AGENT-TOOLING; do
+         VS-FAST-TEST-KIT LANDSCAPE-AGENT-TOOLING LIMITATIONS RELEASE-0.5.0; do
     cp "$ROOT/docs/$d.md" "$STAGE/docs/"
 done
 cp "$ROOT"/docs/evidence/tinyhero/* "$STAGE/docs/evidence/tinyhero/"
+mkdir -p "$STAGE/docs/evidence/kit-0.5.0"
+cp "$ROOT"/docs/evidence/kit-0.5.0/* "$STAGE/docs/evidence/kit-0.5.0/" 2>/dev/null || true
 for g in mindustry-menu-full.png mindustry-menu.mp4 mindustry-menu-thumb.png mindustry-mods.png; do
     [ -f "$ROOT/docs/evidence/game/$g" ] && cp "$ROOT/docs/evidence/game/$g" "$STAGE/docs/evidence/game/"
 done
@@ -92,6 +101,7 @@ pinned Android 17 x86_64 runtime once (cached), test fixtures and docs.
 - `bin/`  prebuilt x86_64 binaries (pengudroid, pengudroid-daemon, pengux + GL/shim layers)
 - `scripts/` installer, one-shot test ladder, benchmark, MCP smoke, API probe
 - `fixtures/sensors-app/` self-contained proof of the 11 virtual sensors (needs only gcc)
+- `share/pengudroid/setup/tools/` runtime provisioning scripts (`pengux-setup.sh` uses these; no checkout needed)
 - `docs/` full story + `docs/web-shots/` + `docs/evidence/` (screenshots, game video, logs)
 - `LICENSE` Apache-2.0
 
@@ -150,8 +160,10 @@ temperature), animated at rest, readings sourced live from the profile file.
 
 Limits, plainly: WebView *chat* surfaces stall headless (software-GL
 Chromium init; the agent loop and app APIs keep working); Java-framework
-SensorManager isn't wired; no mic/camera/real-GPU verification; frame dumps
-capture the main GL surface. Details: `docs/PROJECT-JOURNEY.md`.
+SensorManager isn't wired; no real mic/camera/GPU, and AudioTrack/AudioRecord,
+MediaExtractor, software encoding and NNAPI are unverified or unsupported;
+popup frame dumps show the popup layer on black, not a composite. Details:
+`docs/LIMITATIONS.md` and `docs/RELEASE-0.5.0.md`.
 MDEOF
 sed -i "s/__VERSION__/$VERSION/g" "$STAGE/README.md"
 
