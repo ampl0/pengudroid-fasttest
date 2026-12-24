@@ -1,0 +1,25 @@
+apphost: hosted TTS service com.reecedunn.espeak/com.reecedunn.espeak.TtsService (android.intent.action.TTS_SERVICE)
+apphost: default TTS engine set to com.reecedunn.espeak
+apphost: TTS manager/session transaction codes installed (1, 1)
+[+14238472 ms] [binder]   -> queryIntentServices code=34 action service com.reecedunn.espeak:android.intent.action.TTS_SERVICE (1124 bytes)
+[+14238473 ms] [binder] TTS createSession id=1 engine=com.reecedunn.espeak -> com.reecedunn.espeak/com.reecedunn.espeak.TtsService held=true
+[pengudroid:log] INFO TextToSpeech: Sucessfully bound to com.reecedunn.espeak
+[+14238474 ms] [binder]   -> queryIntentServices code=34 action service com.reecedunn.espeak:android.intent.action.TTS_SERVICE (1124 bytes)
+tts: defaultEngine = Some("com.reecedunn.espeak")
+[+14238474 ms] [binder]   -> queryIntentServices code=34 action service com.reecedunn.espeak:android.intent.action.TTS_SERVICE (1124 bytes)
+tts: getEngines count = Some(1)
+service: TTS session 1 connecting engine com.reecedunn.espeak -> com.reecedunn.espeak/com.reecedunn.espeak.TtsService
+service: creating com.reecedunn.espeak.TtsService
+service: created com.reecedunn.espeak.TtsService
+service: TTS session 1 onBind returned a binder
+[pengudroid:log] INFO TextToSpeech: Connected to TTS engine
+service: TTS session 1 callback onConnected delivered
+[pengudroid:log] INFO TextToSpeech: Setting up the connection to TTS engine...
+tts: TextToSpeech connection established = true
+tts: getVoices count = Some(133)
+tts: speak result = Some(0)
+audio: no pw-cat/aplay on host; using paced silent null sink (22050 Hz, 1 ch)
+tts: isSpeaking = Some(true)
+tts: isSpeaking = Some(false)
+tts: isSpeaking = Some(false)
+tts: framework probe passed

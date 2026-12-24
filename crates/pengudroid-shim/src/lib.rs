@@ -2784,9 +2784,17 @@ const fn build_ctype() -> [u8; 257] {
     t
 }
 
-/// Bionic's `_ctype_` table, `const char _ctype_[1 + 256]`.
+/// The Bionic `_ctype_` table, `const char _ctype_[1 + 256]`.
+static CTYPE_TABLE: [u8; 257] = build_ctype();
+
+/// Bionic declares `extern const char* _ctype_`: the data symbol is a pointer
+/// to the table, not the table itself. Native code compiled against Bionic
+/// dereferences the GOT entry once (`rax = *(_ctype_ GOT)`) and indexes
+/// `table[c + 1]`; exporting the bytes directly made that dereference consume
+/// the first eight flags (measured as a SIGSEGV inside eSpeak NG's
+/// `espeak_ng_SetVoiceByProperties`).
 #[no_mangle]
-pub static _ctype_: [u8; 257] = build_ctype();
+pub static _ctype_: &u8 = &CTYPE_TABLE[0];
 
 // ---------------------------------------------------------------------------
 // CFI runtime
@@ -6306,10 +6314,14 @@ mod tests {
 
     #[test]
     fn ctype_table_matches_bionic_flags() {
+        // The exported symbol is the pointer Bionic's `extern const char*
+        // _ctype_` expects; dereferencing it reaches the table.
+        let table: &[u8] = unsafe { std::slice::from_raw_parts(_ctype_ as *const u8, 257) };
+        assert_eq!(table.as_ptr(), CTYPE_TABLE.as_ptr());
         // Slot 0 is the EOF entry and is always zero.
-        assert_eq!(_ctype_[0], 0);
+        assert_eq!(table[0], 0);
         // `_ctype_[c]` is the class of byte `c`; index by `c + 1`.
-        let at = |c: u8| _ctype_[c as usize + 1];
+        let at = |c: u8| table[c as usize + 1];
         assert_eq!(at(b'A'), CTYPE_U | CTYPE_X);
         assert_eq!(at(b'f'), CTYPE_L | CTYPE_X);
         assert_eq!(at(b'0'), CTYPE_N | CTYPE_X);

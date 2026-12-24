@@ -1,6 +1,35 @@
 # Project status and handoff
 
-## FastTest 0.5.1 kit checkpoint (2026-12-24)
+## FastTest 0.5.2 kit checkpoint (2026-12-24)
+
+F-Droid eSpeak NG (`com.reecedunn.espeak` 1.52.0, x86_64) exposed one native
+ABI bug in our shim: Bionic declares `extern const char* _ctype_` (a pointer to
+the 257-byte table), while the shim exported the table bytes directly. Any
+Bionic object that dereferenced `_ctype_` read classification flags as a
+pointer; eSpeak's `espeak_ng_SetVoiceByProperties` SIGSEGV'd with
+`rax=0x2020202020202000`. The shim now exports `_ctype_` as a pointer to the
+table, and the unit test checks the dereference.
+
+Verified live on the F-Droid APK:
+- Voice-data extraction via `--component com.reecedunn.espeak.DownloadVoiceData`
+  populated `device_protected/app_voices/espeak-ng-data/` and finished.
+- System-manager probe: `hosted TTS service com.reecedunn.espeak/...`,
+  `defaultEngine=Some("com.reecedunn.espeak")`, 1 engine, `createSession` →
+  hosted `onBind` → `onConnected`, connection established, **133 voices**,
+  `speak` result `0`, AudioTrack setup 22050 Hz mono + paced silent null sink,
+  `isSpeaking` true→false, probe passed.
+- Direct package-targeted bind probe: `Intent { act=TTS_SERVICE pkg=com.reecedunn.espeak }`
+  connected, same 133 voices / speak / playback result, probe passed.
+- Evidence: `docs/evidence/tts-audio/espeak-ng-system-probe.txt`,
+  `espeak-ng-direct-bind-probe.txt`, `espeak-ng-voice-extract.txt`; release
+  notes in [RELEASE-0.5.2.md](RELEASE-0.5.2.md).
+- Tests: shim 182 passed, 0 failed (full workspace selection also green for
+  0.5.1 and unchanged code paths).
+- Limits unchanged: null sink silent, no AudioRecord/mic/MediaExtractor/Codec2
+  software encoding/NNAPI/WebView/Java SensorManager, single hosted TTS package
+  + service, null session object, no Settings UI.
+
+## Previous — FastTest 0.5.1 kit checkpoint (2026-12-24)
 
 Release `v0.5.1` closes the two measured TTS/audio gaps from 0.5.0 on hosted
 Android 17 / API 37 x86_64:

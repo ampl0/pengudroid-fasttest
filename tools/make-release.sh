@@ -11,7 +11,7 @@ set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd -- "$HERE/.." && pwd)
-VERSION="${PENGUDROID_RELEASE_VERSION:-0.5.1}"
+VERSION="${PENGUDROID_RELEASE_VERSION:-0.5.2}"
 OUT="${PENGUDROID_RELEASE_OUT:-$ROOT/dist}"
 BUILD=0
 while [[ $# -gt 0 ]]; do
@@ -64,7 +64,7 @@ cp "$ROOT/tools/art/unpack-apex.py" "$ROOT/tools/art/sysroot-relink.py" "$SETUP/
 
 cp "$ROOT"/LICENSE "$STAGE/LICENSE"
 for d in PROJECT-JOURNEY IDEA-AND-PROCESS AI-REPRODUCE-GUIDE TINYHERO-END-TO-END \
-         VS-FAST-TEST-KIT LANDSCAPE-AGENT-TOOLING LIMITATIONS RELEASE-0.5.1 RELEASE-0.5.0; do
+         VS-FAST-TEST-KIT LANDSCAPE-AGENT-TOOLING LIMITATIONS RELEASE-0.5.2 RELEASE-0.5.1 RELEASE-0.5.0; do
     cp "$ROOT/docs/$d.md" "$STAGE/docs/"
 done
 cp "$ROOT"/docs/evidence/tinyhero/* "$STAGE/docs/evidence/tinyhero/"
@@ -166,7 +166,7 @@ MediaExtractor, software encoding and NNAPI are unverified or unsupported.
 AudioTrack has a paced silent fallback sink when pw-cat/aplay is absent (no
 audible sound); TTS covers the hosted package's engine, not system Settings or
 other apps' engines. Popup frame dumps show the popup layer on black, not a
-composite. Details: `docs/LIMITATIONS.md` and `docs/RELEASE-0.5.1.md`.
+composite. Details: `docs/LIMITATIONS.md` and `docs/RELEASE-0.5.2.md`.
 MDEOF
 sed -i "s/__VERSION__/$VERSION/g" "$STAGE/README.md"
 

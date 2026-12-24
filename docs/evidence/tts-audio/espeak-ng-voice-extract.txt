@@ -1,0 +1,6 @@
+  activity: com.reecedunn.espeak.DownloadVoiceData
+apphost: hosted TTS service com.reecedunn.espeak/com.reecedunn.espeak.TtsService (android.intent.action.TTS_SERVICE)
+apphost: calling handleLaunchActivity for com.reecedunn.espeak.DownloadVoiceData
+apphost: handleLaunchActivity returned an Activity for com.reecedunn.espeak.DownloadVoiceData
+[pengudroid:log] DEBUG VRI[DownloadVoiceData]: WindowInsets changed: 720x1280 
+[+13976168 ms] [binder] activity request: finish token=1

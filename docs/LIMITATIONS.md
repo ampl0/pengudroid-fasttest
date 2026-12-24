@@ -1,6 +1,6 @@
 # Compatibility boundaries
 
-## FastTest agent kit 0.5.1 — verified scope and open gaps
+## FastTest agent kit 0.5.2 — verified scope and open gaps
 
 Verified live (headless, Android 17 / API 37 x86_64, Sila TTS x86_64 model
 installed, Smooth v1.5.0) and in the unit/integration suites (444 tests, 0
@@ -14,8 +14,13 @@ set to the hosted engine; package-targeted implicit binds
 `android.speech.tts.TextToSpeech` connection through the `texttospeech`
 manager's `createSession` to the hosted service (default engine, engine query,
 voices, `speak`, Sila synthesis and paced playback). Details:
-[RELEASE-0.5.1.md](RELEASE-0.5.1.md), `docs/evidence/tts-audio/`, and the
-0.5.0 Unicode/window evidence in [RELEASE-0.5.0.md](RELEASE-0.5.0.md).
+[RELEASE-0.5.2.md](RELEASE-0.5.2.md), [RELEASE-0.5.1.md](RELEASE-0.5.1.md),
+`docs/evidence/tts-audio/`, and the 0.5.0 Unicode/window evidence in
+[RELEASE-0.5.0.md](RELEASE-0.5.0.md). The F-Droid eSpeak NG 1.52.0 APK
+(`com.reecedunn.espeak`, x86_64) is also verified end-to-end after the
+`_ctype_` ABI fix (voice-data extraction, 133 voices, `speak`, paced playback);
+before that fix its native `espeak_ng_SetVoiceByProperties` crashed on the
+shim's `_ctype_` symbol type.
 
 Still **not** backed, and therefore not claimed:
 

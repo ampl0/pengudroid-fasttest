@@ -31,7 +31,7 @@ any unprivileged user.
 ## Install (one command)
 
 ```sh
-tar xf pengudroid-fasttest-0.5.1.tar.xz && cd pengudroid-fasttest-0.5.1
+tar xf pengudroid-fasttest-0.5.2.tar.xz && cd pengudroid-fasttest-0.5.2
 ./scripts/pengux-setup.sh                 # provision runtime (cached) + WebView fix, automatic
 ./scripts/pd-fastreport.sh /path/to/app.apk   # full test ladder in one shot
 ```
@@ -138,7 +138,7 @@ GL, Android 17 / API 37 x86_64**. Wall-clock from the kit's own tools
 | Agent ping during a wedged render thread | median **~11.7 ms** (control plane independent) |
 | MCP screenshot (PPM→PNG in-binary + image block) | ~instant, 720×1280 |
 | MCP `apk_triage` | **136–246 ms** |
-| MCP stdio end-to-end checks | **9/9**, serverInfo `pengux 0.5.1`, 13 tools |
+| MCP stdio end-to-end checks | **9/9**, serverInfo `pengux 0.5.2`, 13 tools |
 | Guest HTTP/SSE API probe (server + uploads + chat + security) | **11/11 ×3** |
 | `click_text` by label (coordinate-free) | "Start server" → LISTEN :4444; "Settings" → resumed |
 | Full `pd-fastreport.sh` ladder (TinyHero) | **~27–32 s** total |
@@ -207,7 +207,8 @@ install/drive/MCP workflow becomes ground truth instead of guessing.
 
 | Tag | Highlights | Assets |
 | --- | --- | --- |
-| `v0.5.1` (current) | Paced silent null audio sink fallback when `pw-cat`/`aplay` are absent; TTS service manifest actions, `TTS_SERVICE` queries, default-engine setting, package-targeted binds and framework `TextToSpeech` system-manager sessions | `pengudroid-fasttest-0.5.1.tar.xz` + `.sha256`, `evidence-bundle.zip` |
+| `v0.5.2` (current) | Bionic `_ctype_` pointer ABI fix (F-Droid eSpeak NG synthesis crash); validated eSpeak NG F-Droid engine across system-manager and direct-bind TTS paths | `pengudroid-fasttest-0.5.2.tar.xz` + `.sha256`, `evidence-bundle.zip` |
+| `v0.5.1` | Paced silent null audio sink fallback when `pw-cat`/`aplay` are absent; TTS service manifest actions, `TTS_SERVICE` queries, default-engine setting, package-targeted binds and framework `TextToSpeech` system-manager sessions | `pengudroid-fasttest-0.5.1.tar.xz` + `.sha256`, `evidence-bundle.zip` |
 | `v0.5.0` | Unicode `text` via main-thread `InputConnection`, surface-insets fix for dialogs/popups/SurfaceView, cross-checked MCP smoke, self-contained packaging tools | `pengudroid-fasttest-0.5.0.tar.xz` + `.sha256`, `evidence-bundle.zip` |
 | `v0.4.0` | Virtual sensors (11, live-mutable), sensor C-fixture, CI hardening | `pengudroid-fasttest-0.4.0.tar.xz` + `.sha256`, `evidence-bundle.zip` |
 | `v0.3.0-fasttest` | First agent-native kit: `pengux`, MCP 13 tools, click_text fix, EGL fallback + Bionic stdio fixes, native games | `pengudroid-fasttest-0.3.0-fasttest.tar.xz` + `.sha256`, `evidence-bundle.zip` |
@@ -277,6 +278,7 @@ license.
 
 ## Documentation
 
+- [`docs/RELEASE-0.5.2.md`](docs/RELEASE-0.5.2.md) — 0.5.2 notes: `_ctype_` ABI fix, F-Droid eSpeak NG validation
 - [`docs/RELEASE-0.5.1.md`](docs/RELEASE-0.5.1.md) — 0.5.1 notes: paced silent audio sink, TTS service plumbing, evidence
 - [`docs/RELEASE-0.5.0.md`](docs/RELEASE-0.5.0.md) — 0.5.0 notes: Unicode `text`, window-geometry fix, evidence
 - [`docs/PROJECT-JOURNEY.md`](docs/PROJECT-JOURNEY.md) — the whole build, with measurements

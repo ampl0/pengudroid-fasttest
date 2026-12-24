@@ -1,6 +1,15 @@
 # Android 17 / API 37 x86_64
 
-## FastTest 0.5.1 TTS/audio checkpoint (2026-12-24)
+## FastTest 0.5.2 Bionic `_ctype_` ABI checkpoint (2026-12-24)
+
+- `_ctype_` is now exported as the pointer Bionic's `extern const char*
+  _ctype_` declares, not the table bytes. This fixes a SIGSEGV in F-Droid
+  eSpeak NG 1.52.0 (`espeak_ng_SetVoiceByProperties`) and keeps direct Bionic
+  `_ctype_` readers working. eSpeak NG system-manager and direct-bind TTS probes
+  pass with 133 voices and paced AudioTrack playback. See
+  [RELEASE-0.5.2.md](RELEASE-0.5.2.md) and `docs/evidence/tts-audio/`.
+
+## Previous — FastTest 0.5.1 TTS/audio checkpoint (2026-12-24)
 
 - **Audio sink fallback:** `spawn_sink` adds `pengudroid __audio-null` after
   `pw-cat`/`aplay`; it reads S16LE stdin and paces real time. AudioTrack/AAudio/
