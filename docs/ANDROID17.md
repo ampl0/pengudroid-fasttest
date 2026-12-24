@@ -1,6 +1,24 @@
 # Android 17 / API 37 x86_64
 
-## FastTest 0.5.0 agent-host checkpoint (2026-12-24)
+## FastTest 0.5.1 TTS/audio checkpoint (2026-12-24)
+
+- **Audio sink fallback:** `spawn_sink` adds `pengudroid __audio-null` after
+  `pw-cat`/`aplay`; it reads S16LE stdin and paces real time. AudioTrack/AAudio/
+  OpenSL no longer fail `native_start` when the host has no audio tool; audible
+  output still needs `pw-cat`/`aplay`. `PENGUDROID_AUDIO_NULL=0` disables the
+  fallback.
+- **TTS framework path:** manifest actions/categories are parsed; apphost
+  publishes `TTS_SERVICE` action queries (package-filtered) and a
+  `tts_default_synth` setting; package-targeted implicit binds resolve to the
+  hosted TTS service; `texttospeech` `createSession` is handled with a queued
+  bind + JNI `onConnected`; `TextToSpeech` then uses the local service Stub.
+  `bindService` returns 1 on resolved binds. Implicit non-hosted
+  `startActivity` (e.g. TTS settings) returns `START_INTENT_NOT_RESOLVED`.
+- **Limits:** silent fallback sink; single hosted TTS package/service;
+  `ITextToSpeechSession` is null (disconnect not wired); no Settings UI, mic/
+  AudioRecord, or cross-package engines. See [RELEASE-0.5.1.md](RELEASE-0.5.1.md).
+
+## Previous — FastTest 0.5.0 agent-host checkpoint (2026-12-24)
 
 - **Unicode text input:** `agent_cmd::Op::Text` is queued onto the main Looper
   thread (`schedule_main_task`/`drain_main_tasks`) and calls

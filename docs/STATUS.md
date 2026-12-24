@@ -1,6 +1,60 @@
 # Project status and handoff
 
-## FastTest 0.5.0 kit checkpoint (2026-12-24)
+## FastTest 0.5.1 kit checkpoint (2026-12-24)
+
+Release `v0.5.1` closes the two measured TTS/audio gaps from 0.5.0 on hosted
+Android 17 / API 37 x86_64:
+
+- **Audio sink liveness/backpressure:** `spawn_sink` now tries `pw-cat`, then
+  `aplay`, then the hidden `pengudroid __audio-null <rate> <channels>` helper
+  reading S16LE and pacing at the stream byte rate. With no host audio tool,
+  AudioTrack/AAudio/OpenSL start and pace instead of failing with
+  `host AudioTrack sink is unavailable or dead`. The fallback is silent;
+  `PENGUDROID_AUDIO_NULL=0` restores the old dead-sink behavior for tests.
+- **TTS service plumbing:** manifest parser captures `<intent-filter>`
+  actions/categories; apphost publishes `ServiceInfo`/`ResolveInfo` slices for
+  implicit `TTS_SERVICE` queries with package filtering, installs
+  `Settings.Secure.tts_default_synth` when a service declares the action,
+  exposes the hosted TTS service to package-targeted implicit binds, and
+  installs the framework `ITextToSpeechManager`/session transaction codes.
+  The shim handles `texttospeech.createSession`, holds the transient callback
+  binder strongly (driver-style `acquire`/`release`), and the service host
+  creates the service, calls `onBind(TTS_SERVICE)` and delivers
+  `onConnected` via JNI. TextToSpeech then calls the real local
+  `ITextToSpeechService.Stub` directly. `bindService*` now returns 1 on a
+  resolved bind (`ContextImpl` treats 0 as false). Implicit non-hosted
+  `startActivity` intents (e.g. TTS settings) return
+  `START_INTENT_NOT_RESOLVED` instead of a parse failure.
+- **Verified live** on Sila (`app.sila.tts`, x86_64 mini model installed):
+  - System-manager path: `defaultEngine=app.sila.tts`, query count 1,
+    `createSession` → hosted service `onBind` → `onConnected`, connection
+    established, 3 voices, `speak` result 0, `isSpeaking` true→false, AudioTrack
+    setup 24000 Hz mono and paced silent null sink: probe passed.
+  - Direct package-targeted bind path: `Intent { act=TTS_SERVICE pkg=app.sila.tts }`
+    resolved to `app.sila.tts.service.SilaTtsService`, one pending binding
+    connected, same established/voices/speak/audio result: probe passed.
+  - Sila's own UI playback uses the same paced sink with no `speak failed`
+    AudioTrack exception; its "set as system engine" button routes now log
+    explicit implicit-intent refusal and the three honest `No Activity found`
+    warnings (no Settings UI is claimed).
+  - Packaged `pengudroid-fasttest-0.5.1.tar.xz` fresh-unpack smoke:
+    `pengux 0.5.1`, packaged scripts/evidence present, packaged direct TTS
+    probe passed (`tts: framework probe passed`).
+  - Evidence: `docs/evidence/tts-audio/system-tts-probe.txt`,
+    `docs/evidence/tts-audio/direct-bind-probe.txt`; release notes in
+    [RELEASE-0.5.1.md](RELEASE-0.5.1.md).
+- **Tests:** 444 tests, 0 failed (`pengux`/proto/daemon/CLI release selection
+  262 + shim 182), including new action/category manifest parsing, implicit
+  Intent/action-query matching, short-parcel local binder lookup, and
+  `__audio-null` pacing/invalid-parameter tests.
+- **Still open:** speech output is silent when neither `pw-cat` nor `aplay` is
+  installed; `AudioRecord`/mic, MediaExtractor, Codec2 software encoding, NNAPI,
+  WebView, Java SensorManager, DocumentsUI/IME remain unbacked. TTS is limited
+  to the hosted package's declared service; session object is null (disconnect
+  not wired) and no Settings/TTS-settings UI is hosted. See
+  [LIMITATIONS.md](LIMITATIONS.md).
+
+## Previous — FastTest 0.5.0 kit checkpoint (2026-12-24)
 
 Release `v0.5.0` ships two apphost fixes with live headless evidence on Smooth
 v1.5.0 (x86_64, Android 17 runtime): Unicode text commits through the focused

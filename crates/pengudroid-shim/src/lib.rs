@@ -5704,7 +5704,44 @@ fn host_sink_command(program: &str) -> Command {
     command
 }
 
-/// Spawn `pw-cat` (preferred) or `aplay` reading S16 PCM from stdin.
+/// The host `pengudroid` executable, for hidden helper subcommands.
+///
+/// The ART helper sets `PENGUDROID_HOST_EXE` to the CLI that spawned it. The
+/// fallback only accepts an executable actually named `pengudroid`: a test
+/// harness must never respawn itself as `__audio-null`.
+fn host_helper_exe() -> Option<std::path::PathBuf> {
+    if let Some(exe) = std::env::var_os("PENGUDROID_HOST_EXE") {
+        let exe = std::path::PathBuf::from(exe);
+        if exe.is_file() {
+            return Some(exe);
+        }
+    }
+    let exe = std::env::current_exe().ok()?;
+    (exe.file_stem() == Some(std::ffi::OsStr::new("pengudroid"))).then_some(exe)
+}
+
+/// Spawn a paced silent sink when no host audio tool is installed.
+fn spawn_null_sink(rate: &str, channels: &str) -> Option<Child> {
+    if std::env::var("PENGUDROID_AUDIO_NULL").as_deref() == Ok("0") {
+        return None;
+    }
+    let exe = host_helper_exe()?;
+    let mut command = host_sink_command(exe.to_string_lossy().as_ref());
+    let child = command
+        .arg("__audio-null")
+        .arg(rate)
+        .arg(channels)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .ok()?;
+    eprintln!("audio: no pw-cat/aplay on host; using paced silent null sink ({rate} Hz, {channels} ch)");
+    Some(child)
+}
+
+/// Spawn `pw-cat` (preferred), `aplay`, or the paced silent null fallback,
+/// reading S16 PCM from stdin.
 pub(crate) fn spawn_sink(rate: u32, channels: u32) -> Option<Sink> {
     let rate = rate.to_string();
     let channels = channels.to_string();
@@ -5717,13 +5754,16 @@ pub(crate) fn spawn_sink(rate: u32, channels: u32) -> Option<Sink> {
         .spawn();
     let child = match pw_cat {
         Ok(child) => Some(child),
-        Err(_) => host_sink_command("aplay")
+        Err(_) => match host_sink_command("aplay")
             .args(["-q", "-t", "raw", "-f", "S16_LE", "-r", &rate, "-c", &channels, "-"])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
             .spawn()
-            .ok(),
+        {
+            Ok(child) => Some(child),
+            Err(_) => spawn_null_sink(&rate, &channels),
+        },
     }?;
 
     let mut child = child;

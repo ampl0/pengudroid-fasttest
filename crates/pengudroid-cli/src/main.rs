@@ -93,6 +93,7 @@ fn real_main() -> i32 {
         "gpu-test" => gpu::test(),
         "video-decode-test" => gpu::video_test(&args[2..]),
         "audio-test" => audio::test(&args[2..]),
+        "__audio-null" => audio::null_sink(&args[2..]),
         "input-test" => input::test(&args[2..]),
         "libpath" => nativelib::libpath(&args[2..]),
         "de-bionic" => nativelib::de_bionic(&args[2..]),

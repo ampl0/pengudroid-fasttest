@@ -1169,6 +1169,7 @@ pub fn art_test(args: &[String]) -> i32 {
     if let Some(runtime) = &layout.components {
         cmd.env_remove("PENGUDROID_ROOT").env(pengudroid_runtime::ENV, runtime.descriptor());
         if runtime.components.contains_key("arm64-guest") { cmd.env_remove("PENGUDROID_ARM64_GUEST_ROOT"); }
+        cmd.env("PENGUDROID_HOST_EXE", &exe);
     } else {
         cmd.env_remove(pengudroid_runtime::ENV);
     }

@@ -3923,6 +3923,9 @@ pub fn loop_forever(env: &JniEnv) {
     spawn_input_pump(env);
     spawn_service_host(env);
     spawn_resized_pump(env);
+    if std::env::var_os("PENGUDROID_PROBE_TTS").is_some() {
+        spawn_tts_probe(env);
+    }
     let Some(looper_class) = env.find_class("android/os/Looper") else {
         return;
     };
@@ -4375,10 +4378,25 @@ struct ServiceRequest {
     /// rather than rebuilt from the component name.
     parcel: Vec<u8>,
     intent_offset: usize,
+    /// Action for a synthesized Intent (used by the TTS manager session path,
+    /// which has no client Intent transaction to unmarshall).
+    action: Option<String>,
+}
+
+/// One `ITextToSpeechManager.createSession` request popped from the broker.
+struct TtsSessionRequest {
+    id: u64,
+    package: String,
+    class: String,
+    engine: String,
+    cookie: u64,
+    held: bool,
 }
 
 /// `__pengudroid_binder_take_service_request`'s signature.
 type TakeServiceRequest = unsafe extern "C" fn(*mut u8, usize, *mut usize) -> i32;
+/// `__pengudroid_binder_take_tts_session_request`'s signature.
+type TakeTtsSessionRequest = unsafe extern "C" fn(*mut u8, usize, *mut usize) -> i32;
 
 /// The host's miniature `ActiveServices`.
 ///
@@ -4397,6 +4415,7 @@ struct ServiceHost {
     app_info: JObject,
     compat: JObject,
     take: TakeServiceRequest,
+    take_tts: Option<TakeTtsSessionRequest>,
     /// Services created here, keyed by class name, with the `IBinder` token
     /// `handleCreateService` filed them under. The references are local refs on
     /// the service thread, which stays attached to the VM for its whole life, so
@@ -4405,7 +4424,12 @@ struct ServiceHost {
 }
 
 impl ServiceHost {
-    fn new(env: JniEnv, thread: JObject, take: TakeServiceRequest) -> Option<Self> {
+    fn new(
+        env: JniEnv,
+        thread: JObject,
+        take: TakeServiceRequest,
+        take_tts: Option<TakeTtsSessionRequest>,
+    ) -> Option<Self> {
         let thread_class = env.find_class("android/app/ActivityThread")?;
         let data_field = env.field_id(
             thread_class,
@@ -4455,6 +4479,7 @@ impl ServiceHost {
             app_info,
             compat,
             take,
+            take_tts,
             created: Vec::new(),
         })
     }
@@ -4507,7 +4532,206 @@ impl ServiceHost {
             },
             parcel,
             intent_offset,
+            action: None,
         })
+    }
+
+    fn take_tts_request(&self) -> Option<TtsSessionRequest> {
+        let take = self.take_tts?;
+        let mut buf = vec![0u8; 4096];
+        let mut len = 0usize;
+        if unsafe { take(buf.as_mut_ptr(), buf.len(), &mut len) } != 0 {
+            return None;
+        }
+        let record = &buf[..len.min(buf.len())];
+        if record.len() < 40 {
+            return None;
+        }
+        let u64_at = |at: usize| -> Option<u64> {
+            Some(u64::from_ne_bytes(record.get(at..at + 8)?.try_into().ok()?))
+        };
+        let u32_at = |at: usize| -> Option<u32> {
+            Some(u32::from_ne_bytes(record.get(at..at + 4)?.try_into().ok()?))
+        };
+        let id = u64_at(0)?;
+        let _weak = u64_at(8)?;
+        let cookie = u64_at(16)?;
+        let pkg_len = u32_at(24)? as usize;
+        let cls_len = u32_at(28)? as usize;
+        let engine_len = u32_at(32)? as usize;
+        let held = u32_at(36)? != 0;
+        let mut at = 40usize;
+        if at + pkg_len + cls_len + engine_len > record.len() {
+            return None;
+        }
+        let package = String::from_utf8_lossy(&record[at..at + pkg_len]).into_owned();
+        at += pkg_len;
+        let class = String::from_utf8_lossy(&record[at..at + cls_len]).into_owned();
+        at += cls_len;
+        let engine = String::from_utf8_lossy(&record[at..at + engine_len]).into_owned();
+        Some(TtsSessionRequest { id, package, class, engine, cookie, held })
+    }
+
+    /// Create the hosted TTS service, call `onBind(TTS_SERVICE)` and deliver
+    /// `ITextToSpeechSessionCallback.onConnected(session=null, serviceBinder)`
+    /// to the callback Binder the framework passed to `createSession`.
+    fn dispatch_tts_session(&mut self, session: TtsSessionRequest) {
+        const TTS_ACTION: &str = "android.intent.action.TTS_SERVICE";
+        println!(
+            "service: TTS session {} connecting engine {} -> {}/{}",
+            session.id,
+            if session.engine.is_empty() { "<default>" } else { session.engine.as_str() },
+            session.package,
+            session.class
+        );
+        let request = ServiceRequest {
+            package: session.package.clone(),
+            class: session.class.clone(),
+            op: ServiceOp::Bind,
+            parcel: Vec::new(),
+            intent_offset: 0,
+            action: Some(TTS_ACTION.to_string()),
+        };
+        let Some(intent) = self.request_intent(&request) else {
+            self.deliver_tts_error(&session, "cannot build TTS bind Intent");
+            return;
+        };
+        let Some((service, _)) = self.ensure_service(&request, intent) else {
+            self.deliver_tts_error(&session, "hosted TTS service could not be created");
+            return;
+        };
+        let Some(service_class) = self.env.find_class("android/app/Service") else {
+            self.deliver_tts_error(&session, "android.app.Service missing");
+            return;
+        };
+        let Some(on_bind) = self.env.method_id(
+            service_class,
+            "onBind",
+            "(Landroid/content/Intent;)Landroid/os/IBinder;",
+        ) else {
+            self.deliver_tts_error(&session, "Service.onBind missing");
+            return;
+        };
+        let binder = match self.env.call_object(service, on_bind, &[JValue { l: intent }]) {
+            Some(b) if !b.is_null() => b,
+            _ => {
+                self.deliver_tts_error(&session, "hosted TTS service onBind returned null or threw");
+                return;
+            }
+        };
+        println!("service: TTS session {} onBind returned a binder", session.id);
+        self.deliver_tts_connected(&session, binder);
+    }
+
+    /// Recover the Java callback object from the local Binder cookie in the
+    /// `createSession` parcel with libandroid_runtime's own reverse mapping.
+    fn tts_callback_object(&self, cookie: u64) -> Option<JObject> {
+        let symbol_name =
+            "_ZN7android20javaObjectForIBinderEP7_JNIEnvRKNS_2spINS_7IBinderEEE";
+        let cname = std::ffi::CString::new(symbol_name).ok()?;
+        let mut sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, cname.as_ptr()) };
+        if sym.is_null() {
+            let lib = std::ffi::CString::new("libandroid_runtime.so").ok()?;
+            let handle = unsafe {
+                libc::dlopen(lib.as_ptr(), libc::RTLD_NOW | libc::RTLD_GLOBAL)
+            };
+            if !handle.is_null() {
+                sym = unsafe { libc::dlsym(handle, cname.as_ptr()) };
+            }
+        }
+        if sym.is_null() {
+            eprintln!("service: javaObjectForIBinder symbol not found");
+            return None;
+        }
+        let reverse: unsafe extern "C" fn(*mut c_void, *const *mut c_void) -> JObject =
+            unsafe { std::mem::transmute(sym) };
+        let ptr = cookie as *mut c_void;
+        let object = unsafe { reverse(self.env.0, &ptr as *const *mut c_void) };
+        if object.is_null() {
+            eprintln!("service: TTS callback Binder could not be resolved to a Java object");
+            return None;
+        }
+        Some(object)
+    }
+
+    fn release_tts_cookie(&self, session: &TtsSessionRequest) {
+        if !session.held {
+            return;
+        }
+        if let Some(sym) = shim_symbol("__pengudroid_binder_release_local_binder") {
+            let release: unsafe extern "C" fn(u64) -> bool = unsafe { std::mem::transmute(sym) };
+            unsafe { release(session.cookie) };
+        }
+    }
+
+    fn deliver_tts_connected(&self, session: &TtsSessionRequest, service_binder: JObject) {
+        let callback = self.tts_callback_object(session.cookie);
+        let Some(callback) = callback else {
+            self.release_tts_cookie(session);
+            return;
+        };
+        let Some(callback) = self.env.new_global_ref(callback) else {
+            self.release_tts_cookie(session);
+            return;
+        };
+        // The Java callback is now rooted by our JNI global ref; the broker's
+        // temporary strong hold is no longer needed.
+        self.release_tts_cookie(session);
+        let _frame = self.env.local_frame(16);
+        let result = (|| -> Option<()> {
+            let class = self.env.object_class(callback)?;
+            let on_connected = self.env.method_id(
+                class,
+                "onConnected",
+                "(Landroid/speech/tts/ITextToSpeechSession;Landroid/os/IBinder;)V",
+            )?;
+            // Session is null: the framework stores it only to call
+            // ITextToSpeechSession.disconnect() on shutdown, while synthesis
+            // itself uses the local ITextToSpeechService binder directly.
+            if !self.env.call_void(
+                callback,
+                on_connected,
+                &[
+                    JValue { l: std::ptr::null_mut() },
+                    JValue { l: service_binder },
+                ],
+            ) {
+                return None;
+            }
+            Some(())
+        })();
+        match result {
+            Some(()) => println!("service: TTS session {} callback onConnected delivered", session.id),
+            None => eprintln!("service: TTS session {} callback onConnected failed", session.id),
+        }
+        self.env.delete_global_ref(callback);
+    }
+
+    fn deliver_tts_error(&self, session: &TtsSessionRequest, message: &str) {
+        let callback = self.tts_callback_object(session.cookie);
+        let Some(callback) = callback else {
+            self.release_tts_cookie(session);
+            return;
+        };
+        let Some(callback) = self.env.new_global_ref(callback) else {
+            self.release_tts_cookie(session);
+            return;
+        };
+        self.release_tts_cookie(session);
+        let _frame = self.env.local_frame(16);
+        let ok = (|| -> Option<bool> {
+            let class = self.env.object_class(callback)?;
+            let on_error = self.env.method_id(class, "onError", "(Ljava/lang/String;)V")?;
+            Some(self.env.call_void(
+                callback,
+                on_error,
+                &[JValue { l: self.env.new_string(message) }],
+            ))
+        })().unwrap_or(false);
+        if ok {
+            eprintln!("service: TTS session {} error delivered: {message}", session.id);
+        }
+        self.env.delete_global_ref(callback);
     }
 
     fn dispatch(&mut self, request: ServiceRequest) {
@@ -4871,6 +5095,21 @@ impl ServiceHost {
         if out.is_null() {
             return None;
         }
+        if let Some(action) = &request.action {
+            let set_action = self.env.method_id(
+                class,
+                "setAction",
+                "(Ljava/lang/String;)Landroid/content/Intent;",
+            )?;
+            let out = self.env.call_object(
+                intent,
+                set_action,
+                &[JValue { l: self.env.new_string(action) }],
+            )?;
+            if out.is_null() {
+                return None;
+            }
+        }
         Some(intent)
     }
 
@@ -5029,6 +5268,8 @@ fn spawn_service_host(env: &JniEnv) {
     };
     // SAFETY: the shim exports the function with exactly this signature.
     let take: TakeServiceRequest = unsafe { std::mem::transmute(sym) };
+    let take_tts: Option<TakeTtsSessionRequest> = shim_symbol("__pengudroid_binder_take_tts_session_request")
+        .map(|sym| unsafe { std::mem::transmute(sym) });
     let vm_addr = vm as usize;
     std::thread::spawn(move || {
         let vm = vm_addr as *mut c_void;
@@ -5051,13 +5292,16 @@ fn spawn_service_host(env: &JniEnv) {
             eprintln!("service: ActivityThread.currentActivityThread() is null");
             return;
         }
-        let Some(mut host) = ServiceHost::new(env, thread, take) else {
+        let Some(mut host) = ServiceHost::new(env, thread, take, take_tts) else {
             return;
         };
         println!("service: watching the binder broker for startService/bindService");
         loop {
             while let Some(request) = host.take_request() {
                 host.dispatch(request);
+            }
+            while let Some(session) = host.take_tts_request() {
+                host.dispatch_tts_session(session);
             }
             std::thread::sleep(std::time::Duration::from_millis(SERVICE_POLL_MS));
         }
@@ -8094,6 +8338,163 @@ fn probe_app_class(env: &JniEnv, data: JObject, name: &str) {
     }
 }
 
+/// `PENGUDROID_PROBE_TTS=1`: exercise the framework TTS default engine query
+/// and `android.speech.tts.TextToSpeech` connection to the hosted engine.
+fn spawn_tts_probe(env: &JniEnv) {
+    let Some(vm) = env.get_java_vm() else { return };
+    let vm_addr = vm as usize;
+    std::thread::spawn(move || {
+        let vm = vm_addr as *mut c_void;
+        let Some(env) = attach_current_thread(vm) else { return };
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let ok = probe_tts(&env);
+        eprintln!("tts: framework probe {}", if ok { "passed" } else { "failed" });
+    });
+}
+
+fn probe_tts(env: &JniEnv) -> bool {
+    let run = || -> Option<bool> {
+        let _frame = env.local_frame(64)?;
+        let thread = current_activity_thread(env)?;
+        let thread_class = env.find_class("android/app/ActivityThread")?;
+        let app_field = env.field_id(thread_class, "mInitialApplication", "Landroid/app/Application;")?;
+        let app = env.object_field(thread, app_field);
+        if app.is_null() {
+            eprintln!("tts: no Application for probe");
+            return Some(false);
+        }
+        let tts_class = env.find_class("android/speech/tts/TextToSpeech")?;
+        let engines_method = env.method_id(tts_class, "getEngines", "()Ljava/util/List;")?;
+        let default_method = env.method_id(tts_class, "getDefaultEngine", "()Ljava/lang/String;")?;
+        let direct = std::env::var("PENGUDROID_PROBE_TTS").as_deref() == Ok("direct");
+        let tts = if direct {
+            // Private 7-arg constructor with isSystem=false forces DirectConnection,
+            // i.e. Context.bindService(Intent(TTS_SERVICE).setPackage(engine)).
+            let engine = std::env::var("PENGUDROID_PROBE_TTS_ENGINE")
+                .unwrap_or_else(|_| "app.sila.tts".to_string());
+            let ctor = env.method_id(
+                tts_class,
+                "<init>",
+                "(Landroid/content/Context;Ljava/util/concurrent/Executor;Landroid/speech/tts/TextToSpeech$OnInitListener;Ljava/lang/String;Ljava/lang/String;ZZ)V",
+            )?;
+            env.new_object(
+                tts_class,
+                ctor,
+                &[
+                    JValue { l: app },
+                    JValue { l: std::ptr::null_mut() },
+                    JValue { l: std::ptr::null_mut() },
+                    JValue { l: env.new_string(&engine) },
+                    JValue { l: std::ptr::null_mut() },
+                    JValue { z: 0 }, // useFallback=false
+                    JValue { z: 0 }, // isSystem=false -> DirectConnection
+                ],
+            )?
+        } else {
+            let ctor = env.method_id(
+                tts_class,
+                "<init>",
+                "(Landroid/content/Context;Landroid/speech/tts/TextToSpeech$OnInitListener;)V",
+            )?;
+            env.new_object(
+                tts_class,
+                ctor,
+                &[JValue { l: app }, JValue { l: std::ptr::null_mut() }],
+            )?
+        };
+        if tts.is_null() {
+            eprintln!("tts: TextToSpeech constructor returned null");
+            return Some(false);
+        }
+        let default_engine = env
+            .call_object(tts, default_method, &[])
+            .and_then(|s| if s.is_null() { None } else { env.get_string(s) });
+        println!("tts: defaultEngine = {default_engine:?}");
+        let list = env.call_object(tts, engines_method, &[]);
+        let list_count = list.and_then(|l| {
+            if l.is_null() {
+                return Some(-1);
+            }
+            let list_class = env.find_class("java/util/List")?;
+            let size = env.method_id(list_class, "size", "()I")?;
+            env.call_int(l, size, &[])
+        });
+        println!("tts: getEngines count = {list_count:?}");
+        let mut established = false;
+        let conn_field = env.field_id(
+            tts_class,
+            "mServiceConnection",
+            "Landroid/speech/tts/TextToSpeech$Connection;",
+        );
+        if let Some(conn_field) = conn_field {
+            let conn_class = env.find_class("android/speech/tts/TextToSpeech$Connection");
+            let established_method = conn_class.and_then(|c| env.method_id(c, "isEstablished", "()Z"));
+            for _ in 0..100 {
+                let conn = env.object_field(tts, conn_field);
+                if !conn.is_null() {
+                    if let Some(m) = established_method {
+                        if env.call_boolean(conn, m, &[]) == Some(true) {
+                            established = true;
+                            break;
+                        }
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+        println!("tts: TextToSpeech connection established = {established}");
+        if !established {
+            return Some(false);
+        }
+        if let Some(voices_method) = env.method_id(tts_class, "getVoices", "()Ljava/util/Set;") {
+            let voices = env.call_object(tts, voices_method, &[]);
+            let count = voices.and_then(|v| {
+                if v.is_null() { return Some(-1); }
+                let set_class = env.find_class("java/util/Set")?;
+                let size = env.method_id(set_class, "size", "()I")?;
+                env.call_int(v, size, &[])
+            });
+            println!("tts: getVoices count = {count:?}");
+        }
+        let speak = env.method_id(
+            tts_class,
+            "speak",
+            "(Ljava/lang/CharSequence;ILandroid/os/Bundle;Ljava/lang/String;)I",
+        )?;
+        let result = env.call_int(
+            tts,
+            speak,
+            &[
+                JValue { l: env.new_string("سلام") },
+                JValue { i: 0 }, // QUEUE_FLUSH
+                JValue { l: std::ptr::null_mut() },
+                JValue { l: env.new_string("pengudroid-probe") },
+            ],
+        );
+        println!("tts: speak result = {result:?}");
+        let speaking = env.method_id(tts_class, "isSpeaking", "()Z");
+        for wait in [1_000u64, 2_000, 5_000] {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            if let Some(m) = speaking {
+                println!("tts: isSpeaking = {:?}", env.call_boolean(tts, m, &[]));
+            }
+        }
+        if !direct {
+            if let Some(shutdown) = env.method_id(tts_class, "shutdown", "()V") {
+                env.call_void(tts, shutdown, &[]);
+            }
+        }
+        Some(result == Some(0) && list_count.unwrap_or(0) >= 1)
+    };
+    match run() {
+        Some(v) => v,
+        None => {
+            env.describe_exception();
+            false
+        }
+    }
+}
+
 /// Check settings reply types through real BinderProxy and framework Parcel.
 pub fn probe_settings(env: &JniEnv) -> bool {
     let run = || -> Option<()> {
@@ -9517,6 +9918,7 @@ fn resolve_info_slice(env: &JniEnv, field: &str, sig: &str, info: JObject) -> Op
 /// Firebase discovers its registrars through ComponentDiscoveryService's
 /// ServiceInfo.metaData, before any service instance is actually started.
 fn install_service_info_replies(env: &JniEnv, app_info: JObject, spec: &AppSpec<'_>) -> Option<()> {
+    const TTS_ACTION: &str = "android.intent.action.TTS_SERVICE";
     let stub = env.find_class("android/content/pm/IPackageManager$Stub")?;
     let field = env.static_field_id(stub, "TRANSACTION_getServiceInfo", "I")?;
     let code = u32::try_from(env.static_int_field(stub, field)).ok()?;
@@ -9529,6 +9931,11 @@ fn install_service_info_replies(env: &JniEnv, app_info: JObject, spec: &AppSpec<
     let add_query: Option<unsafe extern "C" fn(*const u8, usize, *const u8, usize) -> bool> =
         shim_symbol("__pengudroid_binder_add_service_query_reply")
             .map(|symbol| unsafe { std::mem::transmute(symbol) });
+    let add_action_query: Option<
+        unsafe extern "C" fn(*const u8, usize, *const u8, usize, *const u8, usize) -> bool,
+    > = shim_symbol("__pengudroid_binder_add_action_service_query_reply")
+        .map(|symbol| unsafe { std::mem::transmute(symbol) });
+    let mut tts_service: Option<String> = None;
     for service in spec.services {
         let _frame = env.local_frame(32)?;
         let (class, info) = new_instance(env, "android/content/pm/ServiceInfo")?;
@@ -9548,20 +9955,88 @@ fn install_service_info_replies(env: &JniEnv, app_info: JObject, spec: &AppSpec<
         }
         let bytes = marshal_object(env, info, "android/content/pm/ServiceInfo")?;
         unsafe { publish(code, service.name.as_ptr(), service.name.len(), bytes.as_ptr(), bytes.len()) };
-        if let Some(add_query) = add_query {
-            // The Intent carries the fully qualified class; the manifest may not.
-            let full = match service.name.strip_prefix('.') {
-                Some(rest) => format!("{}.{rest}", spec.package),
-                None if !service.name.contains('.') => format!("{}.{}", spec.package, service.name),
-                None => service.name.clone(),
-            };
-            if let Some(slice) = resolve_info_slice(env, "serviceInfo", "Landroid/content/pm/ServiceInfo;", info) {
-                unsafe { add_query(full.as_ptr(), full.len(), slice.as_ptr(), slice.len()) };
+        // The Intent carries the fully qualified class; the manifest may not.
+        let full = match service.name.strip_prefix('.') {
+            Some(rest) => format!("{}.{rest}", spec.package),
+            None if !service.name.contains('.') => format!("{}.{}", spec.package, service.name),
+            None => service.name.clone(),
+        };
+        let slice = resolve_info_slice(env, "serviceInfo", "Landroid/content/pm/ServiceInfo;", info);
+        if let (Some(add_query), Some(slice)) = (add_query, slice.as_ref()) {
+            unsafe { add_query(full.as_ptr(), full.len(), slice.as_ptr(), slice.len()) };
+        }
+        let default_category = service.categories.iter().any(|c| c == "android.intent.category.DEFAULT");
+        if default_category {
+            if let (Some(add_action_query), Some(slice)) = (add_action_query, slice.as_ref()) {
+                for action in &service.actions {
+                    unsafe {
+                        add_action_query(
+                            action.as_ptr(), action.len(),
+                            spec.package.as_ptr(), spec.package.len(),
+                            slice.as_ptr(), slice.len(),
+                        );
+                    }
+                }
             }
         }
+        if service.actions.iter().any(|a| a == TTS_ACTION) && tts_service.is_none() {
+            tts_service = Some(full);
+        }
     }
+    if let Some(tts_class) = tts_service {
+        if let Some(setter) = shim_symbol("__pengudroid_binder_set_tts_service") {
+            let set: unsafe extern "C" fn(*const u8, usize, *const u8, usize, *const u8, usize) -> bool =
+                unsafe { std::mem::transmute(setter) };
+            let set = unsafe {
+                set(
+                    spec.package.as_ptr(), spec.package.len(),
+                    tts_class.as_ptr(), tts_class.len(),
+                    TTS_ACTION.as_ptr(), TTS_ACTION.len(),
+                )
+            };
+            if set {
+                println!("apphost: hosted TTS service {}/{} ({TTS_ACTION})", spec.package, tts_class);
+            }
+        }
+        if install_string_setting(env, "tts_default_synth", spec.package) {
+            println!("apphost: default TTS engine set to {}", spec.package);
+        }
+    }
+    install_tts_transactions(env);
     println!("apphost: published {} manifest ServiceInfo entries", spec.services.len());
     Some(())
+}
+
+/// Install `ITextToSpeechManager.createSession` and `ITextToSpeechSession.disconnect`.
+fn install_tts_transactions(env: &JniEnv) {
+    let setup = (|| -> Option<()> {
+        let manager = env.find_class_quiet("android/speech/tts/ITextToSpeechManager$Stub")
+            .or_else(|| {
+                eprintln!("apphost: ITextToSpeechManager$Stub lookup failed");
+                None
+            })?;
+        let create = env.static_field_id(manager, "TRANSACTION_createSession", "I")?;
+        let create = u32::try_from(env.static_int_field(manager, create)).ok()?;
+        let session = env.find_class_quiet("android/speech/tts/ITextToSpeechSession$Stub")
+            .or_else(|| {
+                eprintln!("apphost: ITextToSpeechSession$Stub lookup failed");
+                None
+            })?;
+        let disconnect = env.static_field_id(session, "TRANSACTION_disconnect", "I")?;
+        let disconnect = u32::try_from(env.static_int_field(session, disconnect)).ok()?;
+        let symbol = shim_symbol("__pengudroid_binder_set_tts_transactions")?;
+        let set: unsafe extern "C" fn(u32, u32) -> bool = unsafe { std::mem::transmute(symbol) };
+        if unsafe { set(create, disconnect) } {
+            println!("apphost: TTS manager/session transaction codes installed ({create}, {disconnect})");
+            Some(())
+        } else {
+            eprintln!("apphost: shim rejected TTS transaction codes ({create}, {disconnect})");
+            None
+        }
+    })();
+    if setup.is_none() {
+        eprintln!("apphost: TTS manager/session transaction codes could not be installed");
+    }
 }
 
 /// Install the platform singletons `system_server` normally creates.
@@ -10179,24 +10654,32 @@ const SETTINGS_VALUES: &[(&str, &str)] = &[
 /// the installed reply, not the Bundle entry name.
 fn install_settings_replies(env: &JniEnv) {
     for (key, value) in SETTINGS_VALUES {
-        let Some((bundle_class, bundle)) = new_instance(env, "android/os/Bundle") else {
-            return;
-        };
-        let Some(put) = env.method_id(
-            bundle_class,
-            "putString",
-            "(Ljava/lang/String;Ljava/lang/String;)V",
-        ) else {
-            return;
-        };
-        let k = env.new_string("value");
-        let v = env.new_string(value);
-        env.call_void(bundle, put, &[JValue { l: k }, JValue { l: v }]);
-        let Some(data) = marshal_object(env, bundle, "android/os/Bundle") else {
-            continue;
-        };
-        install_setting(key, &data);
+        install_string_setting(env, key, value);
     }
+}
+
+/// Install one string-valued `Settings` key as a marshalled `Bundle`.
+fn install_string_setting(env: &JniEnv, key: &str, value: &str) -> bool {
+    let Some((bundle_class, bundle)) = new_instance(env, "android/os/Bundle") else {
+        return false;
+    };
+    let Some(put) = env.method_id(
+        bundle_class,
+        "putString",
+        "(Ljava/lang/String;Ljava/lang/String;)V",
+    ) else {
+        return false;
+    };
+    let k = env.new_string("value");
+    let v = env.new_string(value);
+    if !env.call_void(bundle, put, &[JValue { l: k }, JValue { l: v }]) {
+        return false;
+    }
+    let Some(data) = marshal_object(env, bundle, "android/os/Bundle") else {
+        return false;
+    };
+    install_setting(key, &data);
+    true
 }
 
 /// Hand one key's marshalled `Bundle` to the binder broker.

@@ -1466,6 +1466,244 @@ fn service_query_reply(data: &[u8]) -> Option<(String, Vec<u8>)> {
         .cloned()
 }
 
+/// The `android.intent.action.TTS_SERVICE` action a system TTS engine declares.
+const TTS_SERVICE_ACTION: &str = "android.intent.action.TTS_SERVICE";
+
+/// The `ITextToSpeechManager` descriptor that `createSession` arrives on.
+const TTS_MANAGER_DESCRIPTOR: &str = "android.speech.tts.ITextToSpeechManager";
+
+/// A TTS service the hosted package declares, installed by apphost.
+#[derive(Clone)]
+struct HostedTtsService {
+    package: String,
+    class: String,
+    action: String,
+}
+
+static HOSTED_TTS_SERVICE: Mutex<Option<HostedTtsService>> = Mutex::new(None);
+
+/// Install the hosted package's manifest TTS service.
+///
+/// # Safety
+/// All pointers must reference their declared readable byte lengths.
+#[no_mangle]
+pub unsafe extern "C" fn __pengudroid_binder_set_tts_service(
+    package: *const u8,
+    package_len: usize,
+    class: *const u8,
+    class_len: usize,
+    action: *const u8,
+    action_len: usize,
+) -> bool {
+    if package.is_null() || package_len == 0 || class.is_null() || class_len == 0
+        || action.is_null() || action_len == 0
+    {
+        return false;
+    }
+    let read = |ptr: *const u8, len: usize| {
+        std::str::from_utf8(std::slice::from_raw_parts(ptr, len)).map(str::to_string)
+    };
+    let (Ok(package), Ok(class), Ok(action)) = (
+        read(package, package_len),
+        read(class, class_len),
+        read(action, action_len),
+    ) else {
+        return false;
+    };
+    *HOSTED_TTS_SERVICE.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(HostedTtsService { package, class, action });
+    true
+}
+
+/// Action-registered `queryIntentServices` answers: `(action, package, slice)`.
+///
+/// Unlike explicit-component replies, these answer an implicit Intent by its
+/// action while still honoring an explicit `Intent.setPackage` filter.
+static ACTION_SERVICE_QUERIES: Mutex<Vec<(String, String, Vec<u8>)>> = Mutex::new(Vec::new());
+
+/// # Safety
+/// All pointers must reference their declared readable byte lengths. `package`
+/// may be empty (or null with length 0) to match any package.
+#[no_mangle]
+pub unsafe extern "C" fn __pengudroid_binder_add_action_service_query_reply(
+    action: *const u8,
+    action_len: usize,
+    package: *const u8,
+    package_len: usize,
+    bytes: *const u8,
+    len: usize,
+) -> bool {
+    if action.is_null() || action_len == 0 || bytes.is_null() || len == 0
+        || (package.is_null() && package_len != 0)
+    {
+        return false;
+    }
+    let Ok(action) = std::str::from_utf8(std::slice::from_raw_parts(action, action_len)) else {
+        return false;
+    };
+    let package = if package_len == 0 {
+        String::new()
+    } else {
+        let Ok(package) = std::str::from_utf8(std::slice::from_raw_parts(package, package_len)) else {
+            return false;
+        };
+        package.to_string()
+    };
+    let body = std::slice::from_raw_parts(bytes, len).to_vec();
+    let mut queries = ACTION_SERVICE_QUERIES.lock().unwrap_or_else(|e| e.into_inner());
+    queries.retain(|(a, p, _)| !(a == action && p == &package));
+    queries.push((action.to_string(), package, body));
+    true
+}
+
+fn action_service_query_reply(data: &[u8]) -> Option<(String, Vec<u8>)> {
+    let queries = ACTION_SERVICE_QUERIES.lock().unwrap_or_else(|e| e.into_inner());
+    for (action, package, body) in queries.iter() {
+        let Some(intent) = find_intent_by_action(data, action) else {
+            continue;
+        };
+        if package.is_empty()
+            || intent.package.is_none()
+            || intent.package.as_deref() == Some(package.as_str())
+        {
+            return Some((format!("{package}:{action}"), body.clone()));
+        }
+    }
+    None
+}
+
+/// One `ITextToSpeechManager.createSession` awaiting a hosted TTS service.
+#[derive(Clone)]
+struct TtsSessionRequest {
+    id: u64,
+    package: String,
+    class: String,
+    engine: String,
+    weak: u64,
+    cookie: u64,
+    held: bool,
+}
+
+static TTS_SESSION_REQUESTS: Mutex<Vec<TtsSessionRequest>> = Mutex::new(Vec::new());
+static NEXT_TTS_SESSION: AtomicU64 = AtomicU64::new(1);
+
+/// Resolve a symbol from a guest library, bypassing the shim's interpositions.
+unsafe fn guest_lib_sym(soname: &[u8], name: &[u8]) -> *mut c_void {
+    let handle = libc::dlopen(
+        soname.as_ptr() as *const libc::c_char,
+        libc::RTLD_NOW | libc::RTLD_GLOBAL,
+    );
+    if handle.is_null() {
+        return std::ptr::null_mut();
+    }
+    libc::dlsym(handle, name.as_ptr() as *const libc::c_char)
+}
+
+/// The `RefBase` subobject of a local Java `Binder`, adjusting through the
+/// virtual base's vtable offset-to-top entry.
+unsafe fn local_binder_refbase(cookie: u64) -> Option<*mut c_void> {
+    if cookie == 0 {
+        return None;
+    }
+    let vtable = *(cookie as *const *const usize);
+    if vtable.is_null() {
+        return None;
+    }
+    let offset_to_top = *(vtable.sub(3)) as isize;
+    Some((cookie as isize + offset_to_top) as *mut c_void)
+}
+
+/// Hold a strong reference on a local binder object, as the real driver does
+/// while a transaction carrying `BINDER_TYPE_BINDER` is in flight. Without it
+/// the app's `Parcel` destructor balances a reference nobody took, destroying
+/// the transient TTS session callback before the host can call it.
+unsafe fn acquire_local_binder(cookie: u64) -> bool {
+    let Some(rb) = local_binder_refbase(cookie) else { return false };
+    let symbol = guest_lib_sym(b"libutils.so\0", b"_ZNK7android7RefBase9incStrongEPKv\0");
+    if symbol.is_null() {
+        return false;
+    }
+    let inc: unsafe extern "C" fn(*mut c_void, *const c_void) = std::mem::transmute(symbol);
+    inc(rb, cookie as *const c_void);
+    true
+}
+
+/// Release a reference taken by [`acquire_local_binder`].
+///
+/// # Safety
+/// `cookie` must be a binder cookie previously acquired by this module.
+#[no_mangle]
+pub unsafe extern "C" fn __pengudroid_binder_release_local_binder(cookie: u64) -> bool {
+    let Some(rb) = local_binder_refbase(cookie) else { return false };
+    let symbol = guest_lib_sym(b"libutils.so\0", b"_ZNK7android7RefBase9decStrongEPKv\0");
+    if symbol.is_null() {
+        return false;
+    }
+    let dec: unsafe extern "C" fn(*mut c_void, *const c_void) = std::mem::transmute(symbol);
+    dec(rb, cookie as *const c_void);
+    true
+}
+
+/// `createSession` and `disconnect` transaction codes from the loaded Stubs.
+static TTS_TRANSACTION_CODES: Mutex<[u32; 2]> = Mutex::new([0, 0]);
+
+#[no_mangle]
+pub extern "C" fn __pengudroid_binder_set_tts_transactions(create_session: u32, disconnect: u32) -> bool {
+    // Each interface numbers its own methods from 1, so both are usually 1;
+    // the target handle (manager vs. session) disambiguates them.
+    if create_session == 0 || disconnect == 0 || create_session >= 0x00ff_fffe || disconnect >= 0x00ff_fffe {
+        return false;
+    }
+    *TTS_TRANSACTION_CODES.lock().unwrap_or_else(|e| e.into_inner()) = [create_session, disconnect];
+    true
+}
+
+/// Pop the oldest pending TTS session request.
+///
+/// Record layout (little-endian): `[u64 id][u64 weak][u64 cookie][u32 pkg_len]
+/// [u32 cls_len][u32 engine_len][u32 reserved][package][class][engine]`.
+///
+/// # Safety
+/// `out` must point at `cap` writable bytes and `out_len` at a writable `usize`.
+#[no_mangle]
+pub unsafe extern "C" fn __pengudroid_binder_take_tts_session_request(
+    out: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if out.is_null() || out_len.is_null() {
+        return -1;
+    }
+    let request = {
+        let mut queue = TTS_SESSION_REQUESTS.lock().unwrap_or_else(|e| e.into_inner());
+        if queue.is_empty() {
+            return -1;
+        }
+        queue.remove(0)
+    };
+    let pkg = request.package.as_bytes();
+    let cls = request.class.as_bytes();
+    let engine = request.engine.as_bytes();
+    let total = 40 + pkg.len() + cls.len() + engine.len();
+    if total > cap {
+        return -1;
+    }
+    let mut record = Vec::with_capacity(total);
+    record.extend_from_slice(&request.id.to_ne_bytes());
+    record.extend_from_slice(&request.weak.to_ne_bytes());
+    record.extend_from_slice(&request.cookie.to_ne_bytes());
+    record.extend_from_slice(&(pkg.len() as u32).to_ne_bytes());
+    record.extend_from_slice(&(cls.len() as u32).to_ne_bytes());
+    record.extend_from_slice(&(engine.len() as u32).to_ne_bytes());
+    record.extend_from_slice(&u32::from(request.held).to_ne_bytes());
+    record.extend_from_slice(pkg);
+    record.extend_from_slice(cls);
+    record.extend_from_slice(engine);
+    std::ptr::copy_nonoverlapping(record.as_ptr(), out, record.len());
+    *out_len = record.len();
+    0
+}
+
 #[no_mangle]
 pub extern "C" fn __pengudroid_binder_set_audio_focus_transactions(
     request: u32, abandon: u32, unregister: u32, current: u32,
@@ -2502,6 +2740,8 @@ fn hosted_interface_descriptor(handle: u32) -> Option<&'static str> {
         "surface_composer_client" => Some("android.gui.ISurfaceComposerClient"),
         "display_event_connection" => Some("android.gui.IDisplayEventConnection"),
         "pengudroid.activity_host" => Some(ACTIVITY_HOST_DESCRIPTOR),
+        "texttospeech" => Some(TTS_MANAGER_DESCRIPTOR),
+        "pengudroid.tts_session" => Some("android.speech.tts.ITextToSpeechSession"),
         BILLING_SERVICE => Some("com.android.vending.billing.IInAppBillingService"),
         _ => None,
     }
@@ -2696,6 +2936,66 @@ fn intent_uri_end(data: &[u8], at: usize) -> Option<usize> {
     }
 }
 
+/// The fields of one API-37 `Intent` needed to route it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ParsedIntent {
+    /// Offset of the action field (where `Parcel.unmarshall` starts).
+    offset: usize,
+    action: Option<String>,
+    /// `Intent.setPackage` (the `mPackage` String8).
+    package: Option<String>,
+    /// Explicit `ComponentName`, when one is present.
+    component: Option<(String, String)>,
+}
+
+/// Parse the API-37 `Intent` prefix at `at`, including a null component.
+///
+/// `Intent.writeToParcel` writes action/data/type/identifier/flags/
+/// extendedFlags/package, then `ComponentName.writeToParcel`: a null component
+/// is one null String16, a present one is package + class String16s.
+fn parse_intent_at(data: &[u8], at: usize) -> Option<ParsedIntent> {
+    let (action, mut next) = read_string8(data, at)?;
+    next = intent_uri_end(data, next)?;
+    let (_, after_type) = read_string8(data, next)?;
+    let (_, after_identifier) = read_string8(data, after_type)?;
+    let after_flags = after_identifier.checked_add(4)?;
+    let after_extended_flags = after_flags.checked_add(4)?;
+    let (package, component_at) = read_string8(data, after_extended_flags)?;
+    let (component_package, after_component_package) = read_string16(data, component_at)?;
+    let component = match component_package {
+        Some(package) => {
+            let (class, _) = read_string16(data, after_component_package)?;
+            Some((package, class?))
+        }
+        None => None,
+    };
+    Some(ParsedIntent { offset: at, action, package, component })
+}
+
+/// Locate an API-37 `Intent` whose action is `action` in a raw transaction.
+fn find_intent_by_action(data: &[u8], action: &str) -> Option<ParsedIntent> {
+    let needle = action.as_bytes();
+    if needle.is_empty() || data.len() < 4 + needle.len() {
+        return None;
+    }
+    let mut pos = 0usize;
+    while pos + needle.len() <= data.len() {
+        let rel = data[pos..].windows(needle.len()).position(|w| w == needle)?;
+        let at = pos + rel;
+        if let Some(start) = at.checked_sub(4) {
+            if start % 4 == 0 && u32_at(data, start) == Some(needle.len() as u32) {
+                if let Some(intent) = parse_intent_at(data, start) {
+                    if intent.action.as_deref() == Some(action) {
+                        return Some(intent);
+                    }
+                }
+            }
+        }
+        pos = at + 1;
+    }
+    None
+}
+
 /// Parse the API-37 `Intent` prefix at `at` and return its component.
 ///
 /// `Intent.writeToParcel` order is action, data, type, identifier, flags,
@@ -2727,7 +3027,7 @@ fn intent_component_at(data: &[u8], at: usize) -> Option<(String, String, usize)
 /// optional feature id (task-manager variant only), and a typed `Intent`.
 /// Parsing forward keeps `callingPackage` from being mistaken for the
 /// component package. Only the loaded platform's wire format is accepted.
-fn activity_intent(data: &[u8]) -> Option<(usize, String, String)> {
+fn activity_intent_details(data: &[u8]) -> Option<ParsedIntent> {
     if data.get(8..12)? != b"TSYS" { return None; }
     let (descriptor, mut at) = read_string16(data, 12)?;
     let descriptor = descriptor?;
@@ -2758,8 +3058,13 @@ fn activity_intent(data: &[u8]) -> Option<(usize, String, String)> {
     // make a hand-written fixture pass while every real start is rejected.
     if u32_at(data, at)? != 1 { return None; }
     at += 4;
-    let (package, class, _) = intent_component_at(data, at)?;
-    Some((at, package, class))
+    parse_intent_at(data, at)
+}
+
+fn activity_intent(data: &[u8]) -> Option<(usize, String, String)> {
+    let intent = activity_intent_details(data)?;
+    let (package, class) = intent.component?;
+    Some((intent.offset, package, class))
 }
 
 /// Decode only finishes for a registered local token, without result Intent or
@@ -3056,6 +3361,83 @@ unsafe fn make_reply(tr: &TransactionData, pid: i32) -> Reply {
     if reply_has_status(tr.target_handle, tr.code) {
         parcel.extend_from_slice(&0u32.to_ne_bytes());
     }
+    if tr.target_handle == handle_for("texttospeech") {
+        let codes = *TTS_TRANSACTION_CODES.lock().unwrap_or_else(|e| e.into_inner());
+        if codes[0] == 0 {
+            return Reply::unknown_transaction(tr, "ITextToSpeechManager transaction code not installed");
+        }
+        if tr.code == codes[0] {
+            let data = if tr.data_size > 0 && tr.data_ptr != 0 {
+                std::slice::from_raw_parts(tr.data_ptr as *const u8, tr.data_size as usize)
+            } else { &[][..] };
+            if let Some(body) = after_interface_token(data, TTS_MANAGER_DESCRIPTOR) {
+                if let Some((engine, after_engine)) = read_string16(body, 0) {
+                    let engine = engine.unwrap_or_default();
+                    let callback = find_local_binder(body.get(after_engine..).unwrap_or(&[]))
+                        .filter(|(_, _, at)| *at == 0);
+                    if let Some((weak, cookie, _)) = callback {
+                        let hosted = HOSTED_TTS_SERVICE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        match hosted {
+                            Some(service) if engine.is_empty() || engine == service.package => {
+                                let id = NEXT_TTS_SESSION.fetch_add(1, Ordering::Relaxed);
+                                let held = acquire_local_binder(cookie);
+                                diag(&format!(
+                                    "[binder] TTS createSession id={id} engine={} -> {}/{} held={held}\n",
+                                    if engine.is_empty() { "<default>" } else { engine.as_str() },
+                                    service.package, service.class
+                                ));
+                                TTS_SESSION_REQUESTS
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .push(TtsSessionRequest {
+                                        id,
+                                        package: service.package,
+                                        class: service.class,
+                                        engine,
+                                        weak,
+                                        cookie,
+                                        held,
+                                    });
+                            }
+                            Some(service) => {
+                                diag(&format!(
+                                    "[binder] TTS createSession rejected: engine {engine:?} is not hosted service {}/{}",
+                                    service.package, service.class
+                                ));
+                            }
+                            None => {
+                                diag(&format!(
+                                    "[binder] TTS createSession rejected: no manifest TTS_SERVICE in hosted package (engine {engine:?})"
+                                ));
+                            }
+                        }
+                    } else {
+                        let mut hex = String::new();
+                        for b in body.iter().take(96) {
+                            hex.push_str(&format!("{b:02x}"));
+                        }
+                        diag(&format!(
+                            "[binder] TTS createSession rejected: callback is not a local Binder (engine={engine:?} after_engine={after_engine} body_len={} hex={hex})\n",
+                            body.len()
+                        ));
+                    }
+                }
+            }
+        } else {
+            return Reply::unknown_transaction(tr, "unimplemented ITextToSpeechManager method");
+        }
+    }
+    if tr.target_handle == handle_for("pengudroid.tts_session") {
+        let codes = *TTS_TRANSACTION_CODES.lock().unwrap_or_else(|e| e.into_inner());
+        if codes[1] == 0 {
+            return Reply::unknown_transaction(tr, "ITextToSpeechSession transaction code not installed");
+        }
+        if tr.code == codes[1] {
+            diag("[binder] TTS session disconnect requested");
+        } else {
+            return Reply::unknown_transaction(tr, "unimplemented ITextToSpeechSession method");
+        }
+    }
     if tr.target_handle == handle_for("media.audio_policy") {
         let (codes, len) = audio_policy_empty_lists();
         if len > 2 && tr.code == codes[2] {
@@ -3230,6 +3612,14 @@ unsafe fn make_reply(tr: &TransactionData, pid: i32) -> Reply {
                             body.len()
                         ));
                     }
+                } else if let Some((name, body)) = action_service_query_reply(data) {
+                    parcel.extend_from_slice(&1u32.to_ne_bytes());
+                    parcel.extend_from_slice(&body);
+                    diag(&format!(
+                        "[binder]   -> queryIntentServices code={} action service {name} ({} bytes)\n",
+                        tr.code,
+                        body.len()
+                    ));
                 }
             }
         }
@@ -3370,10 +3760,30 @@ unsafe fn make_reply(tr: &TransactionData, pid: i32) -> Reply {
         } else {
             &[][..]
         };
-        let component = service_component(data);
+        let explicit = service_component(data);
+        let mut component = explicit.clone();
+        let mut maybe_offset = explicit
+            .as_ref()
+            .and_then(|(_, _, package_offset)| intent_start(data, *package_offset));
+        // Package-targeted implicit binds (`Intent(TTS_SERVICE).setPackage(pkg)`)
+        // have no ComponentName. Resolve them against the manifest TTS service
+        // the host published, just as PackageManager would.
+        if component.is_none() {
+            if let Some(intent) = find_intent_by_action(data, TTS_SERVICE_ACTION) {
+                let hosted = HOSTED_TTS_SERVICE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                if let Some(service) = hosted {
+                    if intent.package.is_none()
+                        || intent.package.as_deref() == Some(service.package.as_str())
+                    {
+                        component = Some((service.package, service.class, 0));
+                        maybe_offset = Some(intent.offset);
+                    }
+                }
+            }
+        }
         if trace_enabled() {
             diag(&format!(
-                "[binder]   -> {} component={component:?}\n",
+                "[binder]   -> {} component={component:?} intent_offset={maybe_offset:?}\n",
                 if tr.code == start_service { "startService" } else { "bindService" }
             ));
         }
@@ -3387,7 +3797,10 @@ unsafe fn make_reply(tr: &TransactionData, pid: i32) -> Reply {
                 None => parcel.extend_from_slice(&0u32.to_ne_bytes()), // null
             }
         } else {
-            parcel.extend_from_slice(&0u32.to_ne_bytes()); // 0 = accepted
+            // `ActivityManager.bindService*` uses 0 for "not bound" and a
+            // non-zero result for success (`ContextImpl.bindServiceCommon`
+            // returns `res != 0`), after rejecting negatives as security errors.
+            parcel.extend_from_slice(&u32::from(component.is_some()).to_ne_bytes());
         }
         if let Some((pkg, cls, package_offset)) = component {
             // The host needs the *real* `Intent`, not just the component: the
@@ -3396,16 +3809,15 @@ unsafe fn make_reply(tr: &TransactionData, pid: i32) -> Reply {
             // The whole transaction buffer plus the Intent's offset lets it
             // unmarshall the framework object with `Parcel.unmarshall`, so no
             // per-app guess about either is needed.
-            let maybe_offset = intent_start(data, package_offset);
             if trace_enabled() {
-                diag(&format!(
-                    "[binder]   package_offset={package_offset} intent_offset={maybe_offset:?}\n"
-                ));
-                let mut hex = String::new();
-                for b in data.iter().take(320) {
-                    hex.push_str(&format!("{b:02x}"));
+                if !explicit.is_some() {
+                    let mut hex = String::new();
+                    for b in data.iter().take(320) {
+                        hex.push_str(&format!("{b:02x}"));
+                    }
+                    diag(&format!("[binder]   implicit request hex={hex}\n"));
                 }
-                diag(&format!("[binder]   request hex={hex}\n"));
+                let _ = package_offset;
             }
             let intent_offset = maybe_offset.unwrap_or(0);
             note_service_request(
@@ -3431,7 +3843,11 @@ unsafe fn make_reply(tr: &TransactionData, pid: i32) -> Reply {
         } else {
             &[][..]
         };
-        match activity_intent(data) {
+        let parsed = activity_intent_details(data);
+        let explicit = parsed
+            .as_ref()
+            .and_then(|intent| intent.component.clone().map(|c| (intent.offset, c.0, c.1)));
+        match explicit {
             Some((intent_offset, pkg, cls))
                 if note_activity_start(&pkg, &cls, data, intent_offset) =>
             {
@@ -3447,13 +3863,22 @@ unsafe fn make_reply(tr: &TransactionData, pid: i32) -> Reply {
                 }
             }
             other => {
-                let reason = match other {
-                    Some((_, ref pkg, ref cls)) => format!(
-                        "startActivity for {pkg}/{cls} was not admitted (manifest, package, queue or size limit)"
-                    ),
-                    None => "startActivity Intent could not be parsed with the API-37 layout".to_string(),
+                let implicit = parsed.as_ref().filter(|intent| intent.component.is_none());
+                let reason = if let Some(intent) = implicit {
+                    let action = intent.action.as_deref().unwrap_or("<none>");
+                    let target = intent.package.as_deref().unwrap_or("<any>");
+                    format!(
+                        "startActivity implicit action={action} package={target} is not hosted (only manifest activities of the hosted package can launch)"
+                    )
+                } else {
+                    match other {
+                        Some((_, ref pkg, ref cls)) => format!(
+                            "startActivity for {pkg}/{cls} was not admitted (manifest, package, queue or size limit)"
+                        ),
+                        None => "startActivity Intent could not be parsed with the API-37 layout".to_string(),
+                    }
                 };
-                if trace_enabled() {
+                if trace_enabled() && implicit.is_none() {
                     let mut hex = String::new();
                     for byte in data.iter().take(512) {
                         hex.push_str(&format!("{byte:02x}"));
@@ -3468,12 +3893,16 @@ unsafe fn make_reply(tr: &TransactionData, pid: i32) -> Reply {
                 // result. UNKNOWN_TRANSACTION alone is insufficient: some
                 // generated proxies read a zero default after transact(false),
                 // accidentally treating rejection as START_SUCCESS.
-                let result = match other {
-                    None => results[1],
-                    Some((_, ref package, ref class)) if
-                        HOSTED_PACKAGE.lock().unwrap_or_else(|e| e.into_inner()).as_deref() != Some(package.as_str())
-                        || !HOSTED_ACTIVITIES.lock().unwrap_or_else(|e| e.into_inner()).contains(class) => results[2],
-                    Some(_) => results[3],
+                let result = if implicit.is_some() {
+                    results[1] // START_INTENT_NOT_RESOLVED
+                } else {
+                    match other {
+                        None => results[1],
+                        Some((_, ref package, ref class)) if
+                            HOSTED_PACKAGE.lock().unwrap_or_else(|e| e.into_inner()).as_deref() != Some(package.as_str())
+                            || !HOSTED_ACTIVITIES.lock().unwrap_or_else(|e| e.into_inner()).contains(class) => results[2],
+                        Some(_) => results[3],
+                    }
                 };
                 parcel.extend_from_slice(&result.to_ne_bytes());
             }
@@ -4274,7 +4703,9 @@ unsafe fn make_reply(tr: &TransactionData, pid: i32) -> Reply {
 /// Returns the object's address and its offset in the parcel.
 fn find_local_binder(data: &[u8]) -> Option<(u64, u64, usize)> {
     let mut at = 0usize;
-    while at + 32 <= data.len() {
+    // A local binder object is 24 bytes (the stability word that follows a
+    // handle object is not required to locate weakref/cookie).
+    while at + 24 <= data.len() {
         let ty = u32::from_ne_bytes(data[at..at + 4].try_into().ok()?);
         if ty == BINDER_TYPE_BINDER {
             let weak = u64::from_ne_bytes(data[at + 8..at + 16].try_into().ok()?);
@@ -5900,6 +6331,83 @@ mod tests {
         assert_eq!(component.0, "org.schabi.newpipe");
         assert_eq!(component.2, 40);
         assert_eq!(intent_start(&intent, component.2), Some(0));
+    }
+
+    fn api37_implicit_intent(action: &str, package: Option<&str>) -> Vec<u8> {
+        let mut intent = Vec::new();
+        write_string8(&mut intent, Some(action));
+        intent.extend_from_slice(&0u32.to_ne_bytes()); // null Uri type id
+        write_string8(&mut intent, None); // type
+        write_string8(&mut intent, None); // identifier
+        intent.extend_from_slice(&0u32.to_ne_bytes()); // flags
+        intent.extend_from_slice(&0u32.to_ne_bytes()); // extended flags
+        write_string8(&mut intent, package);
+        write_string16(&mut intent, None); // null ComponentName
+        intent
+    }
+
+    #[test]
+    fn implicit_api37_intent_parses_action_package_and_null_component() {
+        let intent = api37_implicit_intent(TTS_SERVICE_ACTION, Some("app.sila.tts"));
+        let parsed = parse_intent_at(&intent, 0).expect("implicit intent");
+        assert_eq!(parsed.action.as_deref(), Some(TTS_SERVICE_ACTION));
+        assert_eq!(parsed.package.as_deref(), Some("app.sila.tts"));
+        assert_eq!(parsed.component, None);
+        assert_eq!(
+            find_intent_by_action(&intent, TTS_SERVICE_ACTION).map(|i| i.offset),
+            Some(0)
+        );
+        let unpinned = api37_implicit_intent(TTS_SERVICE_ACTION, None);
+        let parsed = parse_intent_at(&unpinned, 0).expect("unpinned implicit intent");
+        assert_eq!(parsed.package, None);
+        assert_eq!(parsed.component, None);
+    }
+
+    #[test]
+    fn action_service_queries_match_action_and_package_filter() {
+        let _serial = CONTRACT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _queries = reset_table(&ACTION_SERVICE_QUERIES, Vec::new());
+        let _hosted = reset_table(&HOSTED_TTS_SERVICE, None);
+        let _codes = reset_table(&TTS_TRANSACTION_CODES, [0, 0]);
+        let body = vec![1u8, 2, 3, 4];
+        let package = b"app.sila.tts";
+        assert!(unsafe {
+            __pengudroid_binder_add_action_service_query_reply(
+                TTS_SERVICE_ACTION.as_ptr(), TTS_SERVICE_ACTION.len(),
+                package.as_ptr(), package.len(),
+                body.as_ptr(), body.len(),
+            )
+        });
+        assert!(action_service_query_reply(&api37_implicit_intent(
+            TTS_SERVICE_ACTION, Some("app.sila.tts")
+        )).is_some());
+        assert!(action_service_query_reply(&api37_implicit_intent(
+            TTS_SERVICE_ACTION, Some("com.example.other")
+        )).is_none());
+        assert!(action_service_query_reply(&api37_implicit_intent(
+            TTS_SERVICE_ACTION, None
+        )).is_some());
+        assert!(action_service_query_reply(&api37_implicit_intent(
+            "android.intent.action.VIEW", Some("app.sila.tts")
+        )).is_none());
+        assert!(__pengudroid_binder_set_tts_transactions(1, 1));
+        assert!(!__pengudroid_binder_set_tts_transactions(0, 1));
+    }
+
+    #[test]
+    fn local_binder_at_the_end_of_a_short_parcel_is_found() {
+        // A parcel can end right after the stability word: 24-byte object + 4.
+        let mut object = Vec::new();
+        object.extend_from_slice(&BINDER_TYPE_BINDER.to_ne_bytes());
+        object.extend_from_slice(&0x7fu32.to_ne_bytes());
+        object.extend_from_slice(&0x1122_3344_5566_7788u64.to_ne_bytes());
+        object.extend_from_slice(&0x99aa_bbcc_ddee_ff00u64.to_ne_bytes());
+        object.extend_from_slice(&BINDER_STABILITY_SYSTEM.to_ne_bytes());
+        assert_eq!(object.len(), 28);
+        assert_eq!(
+            find_local_binder(&object),
+            Some((0x1122_3344_5566_7788, 0x99aa_bbcc_ddee_ff00, 0))
+        );
     }
 
     #[test]

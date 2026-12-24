@@ -44,6 +44,10 @@ pub struct Component {
     pub grant_uri_permissions: bool,
     /// The component's `<meta-data>` children.
     pub meta: Vec<(String, MetaValue)>,
+    /// Actions declared by the component's `<intent-filter>` children.
+    pub actions: Vec<String>,
+    /// Categories declared by the component's `<intent-filter>` children.
+    pub categories: Vec<String>,
     /// `android:screenOrientation` of an `<activity>`, as the
     /// `ActivityInfo.SCREEN_ORIENTATION_*` value (`-1` is `unspecified`).
     pub screen_orientation: Option<i32>,
@@ -723,6 +727,9 @@ struct Frame {
     is_intent: bool,
     intent_main: bool,
     intent_launcher: bool,
+    /// Actions/categories collected from this `<intent-filter>`'s children.
+    actions: Vec<String>,
+    categories: Vec<String>,
     /// This frame is `<application>`.
     is_application: bool,
     /// `<meta-data>` name and value, set on a `meta-data` frame.
@@ -822,6 +829,8 @@ pub fn parse_axml(data: &[u8]) -> Result<ApkInfo, String> {
                             grant_uri_permissions: attr_bool(&attrs, "grantUriPermissions")
                                 .unwrap_or(false),
                             meta: Vec::new(),
+                            actions: Vec::new(),
+                            categories: Vec::new(),
                             screen_orientation: attr_int(&pool, &attrs, "screenOrientation")
                                 .map(|v| v as i32),
                         };
@@ -872,6 +881,8 @@ pub fn parse_axml(data: &[u8]) -> Result<ApkInfo, String> {
                                 authority: None,
                                 grant_uri_permissions: false,
                                 meta: Vec::new(),
+                                actions: Vec::new(),
+                                categories: Vec::new(),
                                 // An alias has no orientation of its own; the
                                 // target activity's entry carries it.
                                 screen_orientation: None,
@@ -890,19 +901,25 @@ pub fn parse_axml(data: &[u8]) -> Result<ApkInfo, String> {
                     }
                     "action" => {
                         if let Some(top) = stack.last_mut() {
-                            if attr_str(&pool, &attrs, "name").as_deref()
-                                == Some("android.intent.action.MAIN")
-                            {
-                                top.intent_main = true;
+                            if let Some(name) = attr_str(&pool, &attrs, "name") {
+                                if name == "android.intent.action.MAIN" {
+                                    top.intent_main = true;
+                                }
+                                if top.is_intent && !top.actions.contains(&name) {
+                                    top.actions.push(name);
+                                }
                             }
                         }
                     }
                     "category" => {
                         if let Some(top) = stack.last_mut() {
-                            if attr_str(&pool, &attrs, "name").as_deref()
-                                == Some("android.intent.category.LAUNCHER")
-                            {
-                                top.intent_launcher = true;
+                            if let Some(name) = attr_str(&pool, &attrs, "name") {
+                                if name == "android.intent.category.LAUNCHER" {
+                                    top.intent_launcher = true;
+                                }
+                                if top.is_intent && !top.categories.contains(&name) {
+                                    top.categories.push(name);
+                                }
                             }
                         }
                     }
@@ -926,8 +943,32 @@ pub fn parse_axml(data: &[u8]) -> Result<ApkInfo, String> {
                     if let Some(parent) = stack.last_mut() {
                         if parent.comp_index.is_some() {
                             parent.has_intent_filter = true;
+                            let idx = parent.comp_index.unwrap();
+                            let push_unique = |dst: &mut Vec<String>, items: &[String]| {
+                                for item in items {
+                                    if !dst.contains(item) { dst.push(item.clone()); }
+                                }
+                            };
+                            match parent.comp_kind {
+                                Some(CompKind::Activity) => {
+                                    push_unique(&mut info.activities[idx].actions, &frame.actions);
+                                    push_unique(&mut info.activities[idx].categories, &frame.categories);
+                                }
+                                Some(CompKind::Service) => {
+                                    push_unique(&mut info.services[idx].actions, &frame.actions);
+                                    push_unique(&mut info.services[idx].categories, &frame.categories);
+                                }
+                                Some(CompKind::Receiver) => {
+                                    push_unique(&mut info.receivers[idx].actions, &frame.actions);
+                                    push_unique(&mut info.receivers[idx].categories, &frame.categories);
+                                }
+                                Some(CompKind::Provider) => {
+                                    push_unique(&mut info.providers[idx].actions, &frame.actions);
+                                    push_unique(&mut info.providers[idx].categories, &frame.categories);
+                                }
+                                None => {}
+                            }
                             if frame.intent_main && frame.intent_launcher {
-                                let idx = parent.comp_index.unwrap();
                                 match parent.comp_kind {
                                     Some(CompKind::Activity) => {
                                         info.activities[idx].is_launcher = true
@@ -1402,6 +1443,39 @@ mod tests {
         // A receiver with no intent-filter defaults to not exported.
         assert_eq!(info.receivers.len(), 1);
         assert!(!info.receivers[0].exported);
+    }
+
+    #[test]
+    fn manifest_intent_filters_collect_actions_and_categories() {
+        let mut b = Axml::new();
+        b.start("manifest", &[("package", A::Str("app.sila.tts"))]);
+        b.start("application", &[]);
+        b.start("service", &[("name", A::Str(".service.SilaTtsService")), ("exported", A::Bool(true))]);
+        b.start("intent-filter", &[]);
+        b.start("action", &[("name", A::Str("android.intent.action.TTS_SERVICE"))]);
+        b.end("action");
+        b.start("category", &[("name", A::Str("android.intent.category.DEFAULT"))]);
+        b.end("category");
+        b.end("intent-filter");
+        b.end("service");
+        b.start("activity", &[("name", A::Str(".MainActivity"))]);
+        b.start("intent-filter", &[]);
+        b.start("action", &[("name", A::Str("android.intent.action.MAIN"))]);
+        b.end("action");
+        b.start("category", &[("name", A::Str("android.intent.category.LAUNCHER"))]);
+        b.end("category");
+        b.end("intent-filter");
+        b.end("activity");
+        b.end("application");
+        b.end("manifest");
+        let info = parse_axml(&b.finish()).expect("parse_axml");
+        let service = &info.services[0];
+        assert_eq!(service.actions, ["android.intent.action.TTS_SERVICE"]);
+        assert_eq!(service.categories, ["android.intent.category.DEFAULT"]);
+        let activity = &info.activities[0];
+        assert!(activity.is_launcher);
+        assert_eq!(activity.actions, ["android.intent.action.MAIN"]);
+        assert_eq!(activity.categories, ["android.intent.category.LAUNCHER"]);
     }
 
     #[test]

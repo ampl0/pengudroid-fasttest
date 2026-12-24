@@ -289,6 +289,54 @@ fn via_daemon_ring(seconds: f32, tone: bool) -> i32 {
     0
 }
 
+/// `pengudroid __audio-null <rate> <channels>` — hidden paced silent sink.
+///
+/// Used by the guest shim when neither `pw-cat` nor `aplay` is installed on the
+/// host: it consumes S16LE interleaved PCM from stdin at the stream's real
+/// byte rate. It produces no sound, but it gives AudioTrack/AAudio/OpenSL the
+/// backpressure and liveness of a real sink instead of failing every start().
+pub fn null_sink(args: &[String]) -> i32 {
+    const MAX_RATE: u32 = 192_000;
+    const MAX_CHANNELS: u32 = 8;
+    let rate = match args.first().and_then(|v| v.parse::<u32>().ok()) {
+        Some(v) if (4_000..=MAX_RATE).contains(&v) => v,
+        _ => {
+            eprintln!("usage: pengudroid __audio-null <rate 4000..192000> <channels 1..8>");
+            return 2;
+        }
+    };
+    let channels = match args.get(1).and_then(|v| v.parse::<u32>().ok()) {
+        Some(v) if (1..=MAX_CHANNELS).contains(&v) => v,
+        _ => {
+            eprintln!("usage: pengudroid __audio-null <rate 4000..192000> <channels 1..8>");
+            return 2;
+        }
+    };
+    let bytes_per_second = u64::from(rate) * u64::from(channels) * 2;
+    let start = std::time::Instant::now();
+    let mut total = 0u64;
+    let mut stdin = std::io::stdin().lock();
+    let mut buf = [0u8; 4096];
+    loop {
+        match std::io::Read::read(&mut stdin, &mut buf) {
+            Ok(0) => return 0,
+            Ok(n) => {
+                total += n as u64;
+                // Pace the end of this chunk at the exact real-time position.
+                let due_ns = (u128::from(total) * 1_000_000_000)
+                    / u128::from(bytes_per_second);
+                let due = std::time::Duration::from_nanos(due_ns as u64);
+                let now = start.elapsed();
+                if due > now {
+                    std::thread::sleep(due - now);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return 1,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

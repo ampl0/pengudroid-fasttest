@@ -1,15 +1,21 @@
 # Compatibility boundaries
 
-## FastTest agent kit 0.5.0 — verified scope and open gaps
+## FastTest agent kit 0.5.1 — verified scope and open gaps
 
-Verified live (headless, Android 17 / API 37 x86_64, Smooth v1.5.0) and in the
-unit/integration suites: Unicode `text` through the focused editor's
-`InputConnection` on the main thread (Persian, Persian digits, punctuation,
-mixed ASCII; second commit into another field), elevated-window geometry
-(AlertDialog and Spinner popup BLAST buffers at 720×1280, dialog bounds
-`[32,32]–[688,1248]`, no 64 px shift/clip), Spinner popup open/select via
-`click_text`, app-agnostic MCP stdio smoke 9/9. Details and screenshots:
-[RELEASE-0.5.0.md](RELEASE-0.5.0.md), `docs/evidence/kit-0.5.0/`.
+Verified live (headless, Android 17 / API 37 x86_64, Sila TTS x86_64 model
+installed, Smooth v1.5.0) and in the unit/integration suites (444 tests, 0
+failed): paced `AudioTrack` playback through a real host sink when
+`pw-cat`/`aplay` exists, or a paced silent null sink when neither is installed
+(no AudioTrack `native_start` failure, backpressure paces PCM); hosted TTS
+manifest actions/categories; implicit `android.intent.action.TTS_SERVICE`
+`queryIntentServices` with package filtering; `Settings.Secure.tts_default_synth`
+set to the hosted engine; package-targeted implicit binds
+(`bindService(Intent(TTS_SERVICE).setPackage(pkg))`); and framework
+`android.speech.tts.TextToSpeech` connection through the `texttospeech`
+manager's `createSession` to the hosted service (default engine, engine query,
+voices, `speak`, Sila synthesis and paced playback). Details:
+[RELEASE-0.5.1.md](RELEASE-0.5.1.md), `docs/evidence/tts-audio/`, and the
+0.5.0 Unicode/window evidence in [RELEASE-0.5.0.md](RELEASE-0.5.0.md).
 
 Still **not** backed, and therefore not claimed:
 
@@ -17,10 +23,19 @@ Still **not** backed, and therefore not claimed:
   WebView screens stay blank and may stall the app's render thread.
 - **Java-framework `SensorManager`** is not wired; only the native NDK
   `ASensorManager_*` virtual sensors work.
-- **Audio/media:** `AudioTrack` playback, `AudioRecord`/microphone capture,
-  `MediaExtractor`, Codec2 software encoding and NNAPI are not backed by real
-  hardware or a complete media stack; apps relying on them are unverified.
-  There is no camera and no real GPU.
+- **Audio/media:** the null fallback sink is silent (liveness and pacing only);
+  audible output still requires `pw-cat` or `aplay` on the host.
+  `AudioRecord`/microphone capture, `MediaExtractor`, Codec2 software encoding
+  and NNAPI are not backed by real hardware or a complete media stack; apps
+  relying on them are unverified. There is no camera and no real GPU.
+- **TTS scope is one hosted package and its declared TTS service.** System
+  Settings/TTS settings activities and other packages' TTS engines are not
+  hosted; `startActivity` for them is refused honestly as
+  `START_INTENT_NOT_RESOLVED`. The framework `ITextToSpeechSession` argument is
+  passed as `null` (synthesis uses the local service binder), so session
+  `disconnect`/`onDisconnected` plumbing is not wired. Engine metadata XML
+  settings-activity resolution, multi-engine ranking/fallback, and cross-app
+  TTS clients are not modeled.
 - **DocumentsUI / system file picker** and a **guest IME** are not emulated;
   synthetic input targets one window at a time.
 - **Popup frame capture is single-layer:** the dump shows the popup surface on

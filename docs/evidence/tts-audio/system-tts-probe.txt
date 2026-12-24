@@ -1,0 +1,25 @@
+apphost: hosted TTS service app.sila.tts/app.sila.tts.service.SilaTtsService (android.intent.action.TTS_SERVICE)
+apphost: default TTS engine set to app.sila.tts
+apphost: TTS manager/session transaction codes installed (1, 1)
+[+10641890 ms] [binder]   -> queryIntentServices code=34 action service app.sila.tts:android.intent.action.TTS_SERVICE (1088 bytes)
+[+10641897 ms] [binder] TTS createSession id=1 engine=app.sila.tts -> app.sila.tts/app.sila.tts.service.SilaTtsService held=true
+[pengudroid:log] INFO TextToSpeech: Sucessfully bound to app.sila.tts
+[+10641902 ms] [binder]   -> queryIntentServices code=34 action service app.sila.tts:android.intent.action.TTS_SERVICE (1088 bytes)
+tts: defaultEngine = Some("app.sila.tts")
+[+10641904 ms] [binder]   -> queryIntentServices code=34 action service app.sila.tts:android.intent.action.TTS_SERVICE (1088 bytes)
+tts: getEngines count = Some(1)
+service: TTS session 1 connecting engine app.sila.tts -> app.sila.tts/app.sila.tts.service.SilaTtsService
+service: creating app.sila.tts.service.SilaTtsService
+service: created app.sila.tts.service.SilaTtsService
+service: TTS session 1 onBind returned a binder
+[pengudroid:log] INFO TextToSpeech: Connected to TTS engine
+service: TTS session 1 callback onConnected delivered
+[pengudroid:log] INFO TextToSpeech: Setting up the connection to TTS engine...
+tts: TextToSpeech connection established = true
+tts: getVoices count = Some(3)
+tts: speak result = Some(0)
+tts: isSpeaking = Some(true)
+audio: no pw-cat/aplay on host; using paced silent null sink (24000 Hz, 1 ch)
+tts: isSpeaking = Some(false)
+tts: isSpeaking = Some(false)
+tts: framework probe passed
